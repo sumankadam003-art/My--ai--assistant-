@@ -50,6 +50,7 @@ jobs:
           modules.extend([
               "tests.test_lords_mobile_shield",
               "tests.test_lords_mobile_renewal",
+              "tests.test_app_connector_framework",
           ])
           suite = unittest.TestSuite(
               loader.loadTestsFromName(module) for module in modules
