@@ -17,6 +17,7 @@ try:
     from .authorized_action_service import AuthorizationError
     from .action_authorization import ApprovalStore
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
+    from .app_connectors.runtime import AppConnectorRuntime
 except ImportError:
     from neha_gateway import NehaGateway
     from request_orchestrator import RequestOrchestrator
@@ -28,13 +29,33 @@ except ImportError:
     from authorized_action_service import AuthorizationError
     from action_authorization import ApprovalStore
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
+    from app_connectors.runtime import AppConnectorRuntime
 
 # Keep this API on loopback. Do not expose it to a LAN or public interface.
 HOST = os.getenv("NEHA_API_HOST", "127.0.0.1")
 PORT = 8765
 gateway = NehaGateway()
-request_orchestrator = RequestOrchestrator(gateway=gateway)
 owner_auth = LocalOwnerAuth(session_ttl_seconds=None)
+
+
+def _connector_permission_allowed(actor, permission):
+    """Exact owner + environment allowlist; absent configuration denies."""
+    raw = os.environ.get("NEHA_CONNECTOR_PERMISSIONS", "")
+    allowed = {item.strip() for item in raw.split(",") if item.strip()}
+    return (
+        isinstance(actor, str)
+        and actor == owner_auth.owner_id
+        and isinstance(permission, str)
+        and permission in allowed
+    )
+
+
+request_orchestrator = RequestOrchestrator(
+    gateway=gateway,
+    connector_runtime=AppConnectorRuntime(
+        permission_checker=_connector_permission_allowed,
+    ),
+)
 _action_service = None
 _action_service_lock = threading.Lock()
 _pending_chat_plans = {}
