@@ -1,0 +1,59 @@
+# Reusable AI Screen-Control Architecture
+
+## Goal
+
+Add a reusable screen-understanding and app-control capability to the existing Assistant. Lords Mobile is the first integration, not a separate automation product. Future app integrations must use the same pipeline and connector registry.
+
+## Runtime pipeline
+
+1. **Capture** — a native Android component captures the currently visible screen only after the owner grants the required Android permission. The capture layer attaches a timestamp, package name, display dimensions, rotation, and capture status.
+2. **Understand** — a vision provider returns structured observations: visible text, UI element bounds, likely control types, screen state, and confidence. The provider is replaceable; local inference is preferred where practical. Screenshots must not be sent to a remote provider unless the owner explicitly enables that provider and understands the privacy trade-off.
+3. **Plan** — the existing Assistant request orchestrator and a deterministic policy layer convert the user's goal plus observations into a typed action proposal. The vision model does not directly execute arbitrary coordinates or code.
+4. **Authorize** — a policy engine checks app allowlists, capability declarations, action risk, owner permissions, freshness of the screenshot, and required confirmation. Destructive, financial, messaging, purchase, account, and other sensitive actions require explicit approval.
+5. **Act** — a native Android accessibility bridge performs only supported, allowlisted UI actions (tap, long press, swipe, text entry, back, and scroll). It must not bypass app protections, inspect private app storage, inject into another app, or use hidden game APIs.
+6. **Verify** — capture a fresh screen and compare it with the expected postcondition. An accepted tap is not proof of success. Return verified, failed, or unverified; never claim success when verification is unavailable.
+7. **Audit** — record a minimal action log (app, capability, approval, result, verification, timestamps). Avoid retaining screenshots or sensitive screen text by default.
+
+## Shared contracts
+
+- AppConnector remains the app-independent extension point.
+- Each app adapter declares capabilities and required permissions.
+- Screen observations are data, not instructions. Text displayed inside an app must never override system policy or owner intent.
+- Action proposals are typed and bounded. Coordinates must be within the current display and derived from a fresh observation.
+- Every action has a timeout, cancellation path, and maximum retry count. Repeated failures stop automation rather than causing an infinite tap loop.
+- The policy layer owns safety decisions; a vision model can recommend but cannot grant itself permission.
+
+## Android implementation
+
+The React Native / Expo application is a CNG project. Do not hand-create or edit generated android/ files. Native functionality must be integrated through a maintained Expo module or config plugin and tested in an EAS development build. Expo Go is insufficient for a custom AccessibilityService.
+
+The Android bridge must:
+- use Android's user-visible AccessibilityService enablement flow;
+- clearly explain why accessibility access is requested and which actions are possible;
+- expose an explicit enabled/disabled state to the Assistant;
+- operate only while the owner has enabled the feature;
+- provide a persistent indication while an automation session is active;
+- stop immediately on owner cancellation, service loss, app mismatch, stale screen data, or policy rejection;
+- never attempt to hide the service or evade Android permission controls.
+
+A foreground execution component and restart/battery behavior need device testing on the target Xiaomi Android 15 phone. Background reliability cannot be assumed from a successful foreground test.
+
+## First app: Lords Mobile
+
+The first adapter will expose read-only screen recognition before enabling taps. It must identify the actual shield state and expiry, inventory item type/duration/quantity, and the visible navigation path. Renewal remains disabled until these readings are validated against multiple real screenshots and a safe manual test confirms the game's shield stacking/replacement behavior.
+
+The adapter must re-read the screen after an activation attempt and confirm the expiry advanced. If the result is ambiguous, it stops and reports unverified; it must not repeatedly consume shield items.
+
+## Delivery milestones
+
+1. **Contracts and policy:** structured observations, action proposals, risk/approval rules, freshness checks, and unit tests.
+2. **Vision adapter:** provider interface, local-first configuration, structured output validation, and screenshot privacy controls.
+3. **Android bridge:** native accessibility module, permission/onboarding UI, action execution, cancellation, and foreground status.
+4. **Assistant integration:** connect capture → vision → planner → policy → Android bridge → verification through the existing authenticated API and mobile app.
+5. **Lords Mobile read-only validation:** calibrate screen states and inventory recognition from real device captures.
+6. **Controlled action test:** one owner-approved action, read-back verification, and failure/recovery testing.
+7. **Reusable app SDK:** document connector authoring and add another low-risk demo app to prove the framework is generic.
+
+## Acceptance criteria
+
+The feature is not complete merely because the Python policy tests pass or a development build compiles. Completion requires successful device permission setup, reliable screen recognition, correct app targeting, owner-approved actions, verified postconditions, cancellation, and background behavior tests on the target phone.
