@@ -19,7 +19,7 @@ try:
     from .authorized_action_service import AuthorizationError
     from .action_authorization import ApprovalStore
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
-    from .app_connectors.runtime import AppConnectorRuntime
+    from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 except ImportError:
     from neha_gateway import NehaGateway
     from request_orchestrator import RequestOrchestrator
@@ -31,7 +31,7 @@ except ImportError:
     from authorized_action_service import AuthorizationError
     from action_authorization import ApprovalStore
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
-    from app_connectors.runtime import AppConnectorRuntime
+    from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 
 # Keep this API on loopback. Do not expose it to a LAN or public interface.
 HOST = os.getenv("NEHA_API_HOST", "127.0.0.1")
@@ -56,6 +56,12 @@ request_orchestrator = RequestOrchestrator(
     gateway=gateway,
     connector_runtime=AppConnectorRuntime(
         permission_checker=_connector_permission_allowed,
+    ),
+    screen_runtime=ScreenUnderstandingRuntime(
+        allowed_packages=tuple(
+            item.strip() for item in os.environ.get("NEHA_SCREEN_ALLOWED_PACKAGES", "").split(",")
+            if item.strip()
+        ),
     ),
 )
 _action_service = None

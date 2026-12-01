@@ -62,6 +62,7 @@ To enable the optional on-device/local-host vision adapter, run an Ollama-compat
 
 - `NEHA_VISION_MODEL`: a vision-capable local model name (for example, a locally installed LLaVA-family model).
 - `NEHA_VISION_BASE_URL`: optional, defaults to `http://127.0.0.1:11434`.
+- `NEHA_SCREEN_ALLOWED_PACKAGES`: comma-separated Android package IDs Neha may analyse. An empty allowlist denies screen analysis.
 
 The provider rejects non-loopback hosts. If the model is not configured, Neha returns a clear unavailable result and does not upload screenshots to a remote service. A local model server and compatible model still need to be installed and started by the owner.
 

@@ -57,6 +57,10 @@ class ScreenUnderstandingRuntime:
             raise ValueError("Screenshot exceeds the 12 MB processing limit.")
         if not isinstance(package_name, str) or not package_name.strip():
             raise ValueError("An active package name is required.")
+        if self.policy is None:
+            raise ValueError("No screen-control app allowlist is configured.")
+        if package_name not in self.policy.allowed_packages:
+            raise ValueError("The foreground app is not on Neha's screen-control allowlist.")
         payload = self.vision_provider.analyse(
             image_bytes,
             package_name=package_name,

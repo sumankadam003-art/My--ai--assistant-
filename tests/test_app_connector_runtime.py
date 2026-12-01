@@ -42,6 +42,12 @@ class ScreenPolicyHardeningTests(unittest.TestCase):
 
 
 class ScreenRuntimeTests(unittest.TestCase):
+    def test_screen_runtime_requires_allowlisted_package_before_vision(self):
+        runtime = ScreenUnderstandingRuntime(allowed_packages={"com.example.app"})
+        with self.assertRaisesRegex(ValueError, "not on Neha's screen-control allowlist"):
+            runtime.analyse(b"image", package_name="com.other.app",
+                            captured_at=100, screen_width=100, screen_height=200)
+
     def test_screen_runtime_fails_closed_without_vision_provider(self):
         runtime = ScreenUnderstandingRuntime(allowed_packages={"com.example.app"})
         with self.assertRaises(VisionUnavailableError):
