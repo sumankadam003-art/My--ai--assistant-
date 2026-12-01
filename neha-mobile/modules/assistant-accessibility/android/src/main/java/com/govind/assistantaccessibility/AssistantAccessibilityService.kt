@@ -52,21 +52,25 @@ class AssistantAccessibilityService : AccessibilityService() {
         Executor { it.run() },
         object : TakeScreenshotCallback {
           override fun onSuccess(screenshot: ScreenshotResult) {
+            val hardwareBuffer = screenshot.hardwareBuffer
             try {
-              val width = screenshot.hardwareBuffer.width
-              val height = screenshot.hardwareBuffer.height
+              val width = hardwareBuffer.width
+              val height = hardwareBuffer.height
               val bitmap = Bitmap.wrapHardwareBuffer(
-                screenshot.hardwareBuffer,
+                hardwareBuffer,
                 screenshot.colorSpace
               ) ?: throw IllegalStateException("Could not decode screenshot buffer.")
               val output = ByteArrayOutputStream()
-              val softwareBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                ?: throw IllegalStateException("Could not convert screenshot to PNG.")
               try {
-                softwareBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                val softwareBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                  ?: throw IllegalStateException("Could not convert screenshot to PNG.")
+                try {
+                  softwareBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+                } finally {
+                  softwareBitmap.recycle()
+                }
               } finally {
-                softwareBitmap.recycle()
-                screenshot.hardwareBuffer.close()
+                bitmap.recycle()
               }
               val packageName = activePackageName
                 ?: throw IllegalStateException("Android has not reported the active app yet.")
@@ -74,6 +78,7 @@ class AssistantAccessibilityService : AccessibilityService() {
             } catch (error: Throwable) {
               onResult(Result.failure(error))
             } finally {
+              hardwareBuffer.close()
               captureInProgress.set(false)
             }
           }
