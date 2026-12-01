@@ -56,6 +56,15 @@ The following pieces are now present in the feature branch:
 - `neha-mobile/modules/assistant-accessibility/`: local Expo Android module scaffold for owner-triggered screenshots.
 - `neha-mobile/src/app/screen-control.tsx`: app screen for permission status, explicit capture, local preview, and clearing the preview.
 
+### Local vision configuration
+
+To enable the optional on-device/local-host vision adapter, run an Ollama-compatible server on the same device and configure:
+
+- `NEHA_VISION_MODEL`: a vision-capable local model name (for example, a locally installed LLaVA-family model).
+- `NEHA_VISION_BASE_URL`: optional, defaults to `http://127.0.0.1:11434`.
+
+The provider rejects non-loopback hosts. If the model is not configured, Neha returns a clear unavailable result and does not upload screenshots to a remote service. A local model server and compatible model still need to be installed and started by the owner.
+
 Still not implemented in this branch: a concrete vision model/provider, a concrete app connector registered at application startup, Android tap/swipe/text-entry execution, a complete capture-to-analysis-to-plan-to-act-to-verify mobile flow, and a tested Lords Mobile Android adapter. The default vision provider intentionally reports unavailable rather than sending screenshots to a remote service. No claim of end-to-end completion should be made until these items and the acceptance criteria below are satisfied.
 
 ## Delivery milestones

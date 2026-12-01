@@ -89,6 +89,11 @@ jobs:
       - name: Check TypeScript types
         run: npx tsc --noEmit
 
+      - name: Validate local Android Expo module autolinking
+        run: |
+          npx expo prebuild --platform android --no-install --clean
+          npx expo-modules-autolinking resolve --platform android
+
   repository-hygiene:
     name: Repository secret-file guard
     runs-on: ubuntu-latest

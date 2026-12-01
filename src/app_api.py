@@ -134,7 +134,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except (TypeError, ValueError):
             raise ValueError("Invalid request size")
-        max_length = 16_000_000 if self.path == "/screen/analyse" else 100_000
+        max_length = 17_000_000 if self.path == "/screen/analyse" else 100_000
         if not 0 < length <= max_length:
             raise ValueError("Invalid request size")
         payload = json.loads(self.rfile.read(length).decode("utf-8"))
