@@ -44,6 +44,20 @@ The first adapter will expose read-only screen recognition before enabling taps.
 
 The adapter must re-read the screen after an activation attempt and confirm the expiry advanced. If the result is ambiguous, it stops and reports unverified; it must not repeatedly consume shield items.
 
+## Current repository implementation status
+
+The following pieces are now present in the feature branch:
+
+- `src/app_connectors/framework.py`: reusable connector contracts, explicit registry, permission checks, owner-approval gate, and verification-aware results.
+- `src/app_connectors/runtime.py`: shared runtime that composes registered app connectors with the vision/policy layer.
+- `src/request_orchestrator.py`: Neha's existing request orchestrator owns the shared connector and screen-understanding runtimes.
+- `src/app_api.py`: authenticated `/connectors` listing plus connect, disconnect, approve, and execute routes. Connector execution uses a short-lived, single-use approval receipt when a capability requires approval.
+- `src/app_connectors/screen_control.py` and `vision.py`: typed screen contracts, strict vision-output parsing, freshness and bounds checks, and fail-closed defaults.
+- `neha-mobile/modules/assistant-accessibility/`: local Expo Android module scaffold for owner-triggered screenshots.
+- `neha-mobile/src/app/screen-control.tsx`: app screen for permission status, explicit capture, local preview, and clearing the preview.
+
+Still not implemented in this branch: a concrete vision model/provider, a concrete app connector registered at application startup, Android tap/swipe/text-entry execution, a complete capture-to-analysis-to-plan-to-act-to-verify mobile flow, and a tested Lords Mobile Android adapter. The default vision provider intentionally reports unavailable rather than sending screenshots to a remote service. No claim of end-to-end completion should be made until these items and the acceptance criteria below are satisfied.
+
 ## Delivery milestones
 
 1. **Contracts and policy:** structured observations, action proposals, risk/approval rules, freshness checks, and unit tests.
