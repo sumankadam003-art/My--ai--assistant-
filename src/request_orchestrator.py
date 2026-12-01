@@ -5,17 +5,62 @@ This layer routes requests only. It does not execute tools or issue approvals.
 try:
     from .action_brain import ActionBrain, ActionPlanningError
     from .neha_gateway import NehaGateway
+    from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 except ImportError:
     from action_brain import ActionBrain, ActionPlanningError
     from neha_gateway import NehaGateway
+    from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 
 
 class RequestOrchestrator:
     """Route chat to the conversation gateway or the isolated action planner."""
 
-    def __init__(self, gateway=None, action_brain=None):
+    def __init__(
+        self, gateway=None, action_brain=None, *,
+        connector_runtime=None, screen_runtime=None,
+    ):
         self.gateway = gateway or NehaGateway()
         self.action_brain = action_brain or ActionBrain()
+        # The same Neha orchestrator owns conversation routing and the
+        # app-connector/screen-understanding runtimes. Concrete adapters and
+        # vision providers are injected by trusted application startup code.
+        self.connector_runtime = connector_runtime or AppConnectorRuntime()
+        self.screen_runtime = screen_runtime or ScreenUnderstandingRuntime()
+
+    def list_connected_apps(self):
+        return self.connector_runtime.apps()
+
+    def connect_app(self, app_id):
+        return self.connector_runtime.connect(app_id)
+
+    def disconnect_app(self, app_id):
+        return self.connector_runtime.disconnect(app_id)
+
+    def execute_app_capability(
+        self, app_id, capability_id, arguments=None, *,
+        actor="owner", owner_approved=False,
+    ):
+        return self.connector_runtime.execute(
+            app_id, capability_id, arguments,
+            actor=actor, approved=owner_approved,
+        )
+
+    def analyse_screen(
+        self, image_bytes, *, package_name, captured_at,
+        screen_width, screen_height,
+    ):
+        return self.screen_runtime.analyse(
+            image_bytes, package_name=package_name,
+            captured_at=captured_at, screen_width=screen_width,
+            screen_height=screen_height,
+        )
+
+    def evaluate_screen_action(
+        self, observation, proposal, *, owner_approved=False, now=None,
+    ):
+        return self.screen_runtime.evaluate(
+            observation, proposal, owner_approved=owner_approved, now=now,
+        )
 
     def handle(self, message, history=None, user_id=None):
         if not isinstance(message, str) or not message.strip():
