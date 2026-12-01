@@ -5,7 +5,11 @@ This class is the reusable-framework bridge, not an Android screen controller.
 """
 import json
 
-from src.app_connectors import AppCapability, ConnectorExecution
+try:
+    from ..app_connectors import AppCapability, ConnectorExecution
+except ImportError:
+    from app_connectors import AppCapability, ConnectorExecution
+
 from .renewal import ActivationAttempt, GameShieldState, ShieldGameAdapter
 
 
