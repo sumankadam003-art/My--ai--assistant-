@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import API_URL from '../apiConfig';
+import { getAccessToken } from '../auth';
 
 import {
   captureScreen,

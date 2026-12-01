@@ -134,7 +134,8 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
         except (TypeError, ValueError):
             raise ValueError("Invalid request size")
-        if not 0 < length <= 100_000:
+        max_length = 16_000_000 if self.path == "/screen/analyse" else 100_000
+        if not 0 < length <= max_length:
             raise ValueError("Invalid request size")
         payload = json.loads(self.rfile.read(length).decode("utf-8"))
         if not isinstance(payload, dict):
@@ -223,6 +224,44 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             payload = self.read_payload()
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
             self.send_json(400, {"error": "Invalid JSON request"})
+            return
+
+        if self.path == "/screen/analyse":
+            encoded = payload.get("image_base64")
+            package_name = payload.get("package_name")
+            captured_at = payload.get("captured_at")
+            width, height = payload.get("screen_width"), payload.get("screen_height")
+            if not isinstance(encoded, str) or len(encoded) > 16 * 1024 * 1024:
+                self.send_json(400, {"success": False, "error": "A valid screenshot is required"})
+                return
+            if not isinstance(package_name, str) or not isinstance(captured_at, (int, float)) or isinstance(captured_at, bool):
+                self.send_json(400, {"success": False, "error": "Invalid screen metadata"})
+                return
+            if type(width) is not int or type(height) is not int or width <= 0 or height <= 0:
+                self.send_json(400, {"success": False, "error": "Invalid screen dimensions"})
+                return
+            try:
+                image_bytes = base64.b64decode(encoded, validate=True)
+                observation = request_orchestrator.analyse_screen(
+                    image_bytes, package_name=package_name, captured_at=captured_at,
+                    screen_width=width, screen_height=height,
+                )
+                self.send_json(200, {"success": True, "observation": {
+                    "package_name": observation.package_name,
+                    "captured_at": observation.captured_at,
+                    "screen_width": observation.screen_width,
+                    "screen_height": observation.screen_height,
+                    "screen_state": observation.screen_state,
+                    "elements": [{
+                        "element_id": item.element_id, "label": item.label,
+                        "bounds": list(item.bounds), "confidence": item.confidence,
+                        "control_type": item.control_type,
+                    } for item in observation.elements],
+                }})
+            except (ValueError, binascii.Error) as exc:
+                self.send_json(400, {"success": False, "error": str(exc)})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Local screen vision is unavailable or failed"})
             return
 
         if self.path in ("/connectors/connect", "/connectors/disconnect"):
