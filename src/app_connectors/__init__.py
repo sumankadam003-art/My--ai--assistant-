@@ -17,13 +17,13 @@ from .screen_control import (
     ScreenObservation,
     ScreenPolicyResult,
 )
-from .vision import UnconfiguredVisionProvider, VisionProvider, VisionUnavailableError, parse_vision_observation
+from .vision import LocalOllamaVisionProvider, UnconfiguredVisionProvider, VisionProvider, VisionUnavailableError, parse_vision_observation
 
 __all__ = [
     "AppConnectorRuntime", "ScreenUnderstandingRuntime", "AppCapability", "AppConnector", "AppConnectorRegistry",
     "ConnectorExecution", "ConnectorResult", "ActionRisk",
     "ScreenAction", "ScreenActionPolicy", "ScreenActionProposal",
     "ScreenElement", "ScreenObservation", "ScreenPolicyResult",
-    "UnconfiguredVisionProvider", "VisionProvider", "VisionUnavailableError",
+    "LocalOllamaVisionProvider", "UnconfiguredVisionProvider", "VisionProvider", "VisionUnavailableError",
     "parse_vision_observation",
 ]

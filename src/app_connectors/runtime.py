@@ -5,10 +5,11 @@ screen policy. Platform adapters remain explicitly injected; no app is
 discovered or controlled implicitly.
 """
 from typing import Optional
+import os
 
 from .framework import AppConnectorRegistry
 from .screen_control import ScreenActionPolicy
-from .vision import UnconfiguredVisionProvider, parse_vision_observation
+from .vision import LocalOllamaVisionProvider, UnconfiguredVisionProvider, parse_vision_observation
 
 
 class AppConnectorRuntime:
@@ -37,7 +38,16 @@ class ScreenUnderstandingRuntime:
     """Analyse one owner-requested screenshot; never uploads it itself."""
 
     def __init__(self, *, vision_provider=None, allowed_packages=()):
-        self.vision_provider = vision_provider or UnconfiguredVisionProvider()
+        if vision_provider is None:
+            model = os.environ.get("NEHA_VISION_MODEL", "").strip()
+            if model:
+                vision_provider = LocalOllamaVisionProvider(
+                    model,
+                    base_url=os.environ.get("NEHA_VISION_BASE_URL", "http://127.0.0.1:11434"),
+                )
+            else:
+                vision_provider = UnconfiguredVisionProvider()
+        self.vision_provider = vision_provider
         self.policy = ScreenActionPolicy(allowed_packages) if allowed_packages else None
 
     def analyse(self, image_bytes, *, package_name, captured_at, screen_width, screen_height):
