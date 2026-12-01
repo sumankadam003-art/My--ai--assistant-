@@ -1,4 +1,4 @@
-"""Reusable, app-independent connector framework for Neha."""
+"""Reusable, app-independent connector and screen-control contracts."""
 
 from .framework import (
     AppCapability,
@@ -7,11 +7,19 @@ from .framework import (
     ConnectorExecution,
     ConnectorResult,
 )
+from .screen_control import (
+    ActionRisk,
+    ScreenAction,
+    ScreenActionPolicy,
+    ScreenActionProposal,
+    ScreenElement,
+    ScreenObservation,
+    ScreenPolicyResult,
+)
 
 __all__ = [
-    "AppCapability",
-    "AppConnector",
-    "AppConnectorRegistry",
-    "ConnectorExecution",
-    "ConnectorResult",
+    "AppCapability", "AppConnector", "AppConnectorRegistry",
+    "ConnectorExecution", "ConnectorResult", "ActionRisk",
+    "ScreenAction", "ScreenActionPolicy", "ScreenActionProposal",
+    "ScreenElement", "ScreenObservation", "ScreenPolicyResult",
 ]
