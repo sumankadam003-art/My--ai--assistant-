@@ -7,6 +7,7 @@ It deliberately does not capture screens or perform Android actions.
 from dataclasses import dataclass
 from enum import Enum
 from typing import Optional, Tuple
+import math
 import time
 
 
@@ -38,13 +39,14 @@ class ScreenElement:
             raise ValueError("element_id is required")
         if not isinstance(self.label, str):
             raise TypeError("label must be text")
-        if len(self.bounds) != 4 or any(type(v) is not int for v in self.bounds):
+        if not isinstance(self.bounds, (tuple, list)) or len(self.bounds) != 4 or any(type(v) is not int for v in self.bounds):
             raise ValueError("bounds must be four integer coordinates")
         left, top, right, bottom = self.bounds
         if left < 0 or top < 0 or right <= left or bottom <= top:
             raise ValueError("element bounds are invalid")
-        if not 0.0 <= float(self.confidence) <= 1.0:
-            raise ValueError("confidence must be between 0 and 1")
+        if isinstance(self.confidence, bool) or not isinstance(self.confidence, (int, float)) or not math.isfinite(self.confidence) or not 0.0 <= float(self.confidence) <= 1.0:
+            raise ValueError("confidence must be a finite number between 0 and 1")
+        object.__setattr__(self, "bounds", tuple(self.bounds))
 
 
 @dataclass(frozen=True)
@@ -59,10 +61,13 @@ class ScreenObservation:
     def __post_init__(self):
         if not isinstance(self.package_name, str) or not self.package_name.strip():
             raise ValueError("package_name is required")
-        if self.screen_width <= 0 or self.screen_height <= 0:
-            raise ValueError("screen dimensions must be positive")
-        if not isinstance(self.captured_at, (int, float)) or self.captured_at <= 0:
-            raise ValueError("captured_at must be a positive timestamp")
+        if type(self.screen_width) is not int or type(self.screen_height) is not int or self.screen_width <= 0 or self.screen_height <= 0:
+            raise ValueError("screen dimensions must be positive integers")
+        if isinstance(self.captured_at, bool) or not isinstance(self.captured_at, (int, float)) or not math.isfinite(self.captured_at) or self.captured_at <= 0:
+            raise ValueError("captured_at must be a finite positive timestamp")
+        if not isinstance(self.elements, (tuple, list)) or any(not isinstance(item, ScreenElement) for item in self.elements):
+            raise TypeError("elements must contain ScreenElement values")
+        object.__setattr__(self, "elements", tuple(self.elements))
         for element in self.elements:
             left, top, right, bottom = element.bounds
             if right > self.screen_width or bottom > self.screen_height:
@@ -88,6 +93,10 @@ class ScreenActionProposal:
             raise ValueError("package_name is required")
         if not isinstance(self.expected_result, str) or not self.expected_result.strip():
             raise ValueError("expected_result is required")
+        if not isinstance(self.action, ScreenAction) or not isinstance(self.risk, ActionRisk):
+            raise TypeError("action and risk must use their declared enums")
+        if isinstance(self.observation_captured_at, bool) or not isinstance(self.observation_captured_at, (int, float)) or not math.isfinite(self.observation_captured_at):
+            raise ValueError("observation_captured_at must be a finite timestamp")
         if self.action in (ScreenAction.TAP, ScreenAction.LONG_PRESS, ScreenAction.SWIPE, ScreenAction.SCROLL):
             if type(self.x) is not int or type(self.y) is not int:
                 raise ValueError("coordinate action requires integer x and y")
@@ -125,7 +134,12 @@ class ScreenActionPolicy:
     def evaluate(self, observation, proposal, *, owner_approved=False, now=None):
         if not isinstance(observation, ScreenObservation) or not isinstance(proposal, ScreenActionProposal):
             return ScreenPolicyResult(False, "invalid_observation_or_proposal")
-        current_time = time.time() if now is None else float(now)
+        try:
+            current_time = time.time() if now is None else float(now)
+        except (TypeError, ValueError):
+            return ScreenPolicyResult(False, "invalid_current_time")
+        if not math.isfinite(current_time):
+            return ScreenPolicyResult(False, "invalid_current_time")
         if observation.package_name not in self.allowed_packages:
             return ScreenPolicyResult(False, "app_not_allowlisted")
         if proposal.package_name != observation.package_name:
@@ -147,6 +161,10 @@ class ScreenActionPolicy:
                 return ScreenPolicyResult(False, "element_not_in_observation")
             if element.confidence < self.minimum_confidence:
                 return ScreenPolicyResult(False, "low_element_confidence")
+            if proposal.action in (ScreenAction.TAP, ScreenAction.LONG_PRESS):
+                left, top, right, bottom = element.bounds
+                if not (left <= proposal.x < right and top <= proposal.y < bottom):
+                    return ScreenPolicyResult(False, "tap_outside_observed_element")
         elif proposal.action in (ScreenAction.TAP, ScreenAction.LONG_PRESS):
             return ScreenPolicyResult(False, "tap_requires_observed_element")
         if proposal.risk in (ActionRisk.MEDIUM, ActionRisk.HIGH) and owner_approved is not True:

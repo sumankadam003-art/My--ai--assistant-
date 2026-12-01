@@ -1,5 +1,6 @@
 """Reusable, app-independent connector and screen-control contracts."""
 
+from .runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 from .framework import (
     AppCapability,
     AppConnector,
@@ -19,7 +20,7 @@ from .screen_control import (
 from .vision import UnconfiguredVisionProvider, VisionProvider, VisionUnavailableError, parse_vision_observation
 
 __all__ = [
-    "AppCapability", "AppConnector", "AppConnectorRegistry",
+    "AppConnectorRuntime", "ScreenUnderstandingRuntime", "AppCapability", "AppConnector", "AppConnectorRegistry",
     "ConnectorExecution", "ConnectorResult", "ActionRisk",
     "ScreenAction", "ScreenActionPolicy", "ScreenActionProposal",
     "ScreenElement", "ScreenObservation", "ScreenPolicyResult",

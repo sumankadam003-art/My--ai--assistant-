@@ -54,6 +54,7 @@ jobs:
               "tests.test_lords_mobile_connector",
               "tests.test_screen_control_policy",
               "tests.test_screen_vision",
+              "tests.test_app_connector_runtime",
           ])
           suite = unittest.TestSuite(
               loader.loadTestsFromName(module) for module in modules
