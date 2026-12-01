@@ -18,7 +18,7 @@ class FakeClient:
 
 class LocalVisionProviderTests(unittest.TestCase):
     def test_rejects_non_loopback_endpoint(self):
-        with self.assertRaisesRegex(ValueError, "localhost"):
+        with self.assertRaisesRegex(ValueError, "plain HTTP"):
             LocalOllamaVisionProvider("llava", base_url="https://example.com")
     def test_posts_image_to_local_ollama_and_parses_json(self):
         client = FakeClient()
