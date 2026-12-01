@@ -85,10 +85,13 @@ class AppConnectorFrameworkTests(unittest.TestCase):
         self.assertEqual(self.connector.calls, [])
 
     def test_owner_approval_is_required(self):
-        self.registry.connect("demo")
-        result = self.registry.execute("demo", "demo.change")
-        self.assertEqual(result.status, "permission_denied")
-        self.assertEqual(self.connector.calls, [])
+        registry = AppConnectorRegistry(permission_checker=lambda actor, permission: True)
+        connector = FakeConnector()
+        registry.register(connector)
+        registry.connect("demo")
+        result = registry.execute("demo", "demo.change")
+        self.assertEqual(result.status, "approval_required")
+        self.assertEqual(connector.calls, [])
 
     def test_unknown_capability_is_rejected(self):
         self.registry.connect("demo")
