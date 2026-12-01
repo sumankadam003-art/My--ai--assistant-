@@ -1,0 +1,4 @@
+<resources>
+  <string name="assistant_accessibility_service_name">Assistant screen capture</string>
+  <string name="assistant_accessibility_service_description">Allows Assistant to capture the current screen only when you explicitly request it. It does not read screen text or perform taps.</string>
+</resources>
