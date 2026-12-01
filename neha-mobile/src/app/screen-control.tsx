@@ -16,6 +16,7 @@ export default function ScreenControlScreen() {
   });
   const [preview, setPreview] = useState<CapturedScreen | null>(null);
   const [busy, setBusy] = useState(false);
+  const [analysis, setAnalysis] = useState<string>('');
   const [message, setMessage] = useState('Screen capture has not been requested.');
 
   const refresh = useCallback(async () => {
@@ -34,6 +35,7 @@ export default function ScreenControlScreen() {
     try {
       const result = await captureScreen();
       setPreview(result);
+      setAnalysis('');
       setMessage('Captured on this device. The image remains in this screen until you clear it.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Screen capture failed.');
@@ -44,6 +46,33 @@ export default function ScreenControlScreen() {
   };
 
   const available = Platform.OS === 'android' && isAccessibilityModuleAvailable();
+
+  const analyseWithNeha = async () => {
+    if (!preview || !API_URL) return;
+    setBusy(true);
+    setMessage('Sending this screenshot to Neha’s configured local vision service…');
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Sign in to Neha before analysing a screen.');
+      const response = await fetch(`${API_URL}/screen/analyse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          image_base64: preview.base64,
+          package_name: preview.packageName,
+          captured_at: Date.parse(preview.capturedAt) / 1000,
+          screen_width: preview.width,
+          screen_height: preview.height,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || 'Neha could not analyse this screen.');
+      setAnalysis(JSON.stringify(data.observation, null, 2));
+      setMessage('Neha analysed the screenshot using the configured local vision service. No actions were performed.');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Screen analysis failed.');
+    } finally { setBusy(false); }
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -74,8 +103,13 @@ export default function ScreenControlScreen() {
       {preview ? (
         <View style={styles.previewPanel}>
           <Text style={styles.label}>Local preview · {preview.width} × {preview.height}</Text>
+          <Text style={styles.value}>Foreground app: {preview.packageName}</Text>
           <Image source={{ uri: `data:image/png;base64,${preview.base64}` }} style={styles.preview} resizeMode="contain" />
-          <Pressable style={styles.clearButton} onPress={() => setPreview(null)}>
+          <Pressable style={styles.button} disabled={busy} onPress={() => void analyseWithNeha()}>
+            <Text style={styles.buttonText}>{busy ? 'Analysing…' : 'Ask Neha to understand this screen'}</Text>
+          </Pressable>
+          {analysis ? <Text selectable style={styles.analysis}>{analysis}</Text> : null}
+          <Pressable style={styles.clearButton} onPress={() => { setPreview(null); setAnalysis(''); }}>
             <Text style={styles.buttonText}>Clear screenshot from this screen</Text>
           </Pressable>
         </View>
@@ -98,4 +132,5 @@ const styles = StyleSheet.create({
   previewPanel: { gap: 10 },
   preview: { width: '100%', height: 360, backgroundColor: '#e2e8f0', borderRadius: 12 },
   clearButton: { backgroundColor: '#475569', borderRadius: 12, padding: 14, alignItems: 'center' },
+  analysis: { color: '#172033', backgroundColor: '#e2e8f0', padding: 12, borderRadius: 10, fontSize: 12 },
 });

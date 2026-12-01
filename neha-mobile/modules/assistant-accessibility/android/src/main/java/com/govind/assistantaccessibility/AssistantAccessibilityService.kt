@@ -15,6 +15,7 @@ class AssistantAccessibilityService : AccessibilityService() {
   }
 
   private val captureInProgress = AtomicBoolean(false)
+  @Volatile private var activePackageName: String? = null
 
   override fun onServiceConnected() {
     super.onServiceConnected()
@@ -22,7 +23,8 @@ class AssistantAccessibilityService : AccessibilityService() {
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-    // Deliberately do not inspect, retain, or log accessibility event content.
+    // Keep only the foreground package identifier; never inspect event text or nodes.
+    activePackageName = event?.packageName?.toString()
   }
 
   override fun onInterrupt() {
@@ -31,6 +33,7 @@ class AssistantAccessibilityService : AccessibilityService() {
 
   override fun onDestroy() {
     if (instance === this) instance = null
+    activePackageName = null
     super.onDestroy()
   }
 
@@ -65,7 +68,9 @@ class AssistantAccessibilityService : AccessibilityService() {
                 softwareBitmap.recycle()
                 screenshot.hardwareBuffer.close()
               }
-              onResult(Result.success(Capture(output.toByteArray(), width, height)))
+              val packageName = activePackageName
+                ?: throw IllegalStateException("Android has not reported the active app yet.")
+              onResult(Result.success(Capture(output.toByteArray(), width, height, packageName)))
             } catch (error: Throwable) {
               onResult(Result.failure(error))
             } finally {
@@ -85,5 +90,5 @@ class AssistantAccessibilityService : AccessibilityService() {
     }
   }
 
-  data class Capture(val png: ByteArray, val width: Int, val height: Int)
+  data class Capture(val png: ByteArray, val width: Int, val height: Int, val packageName: String)
 }

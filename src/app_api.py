@@ -1,6 +1,8 @@
 """Localhost API for Neha chat, backend cloud memory, and approved actions."""
 import json
 import os
+import base64
+import binascii
 import secrets
 import threading
 import time
@@ -208,7 +210,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             "/chat", "/chat/approve", "/chat/cancel", "/memory/save", "/memory/load",
             "/actions/approve", "/actions/execute",
             "/connectors/connect", "/connectors/disconnect",
-            "/connectors/approve", "/connectors/execute",
+            "/connectors/approve", "/connectors/execute", "/screen/analyse",
         )
         if self.path not in allowed:
             self.send_json(404, {"error": "Not found"})

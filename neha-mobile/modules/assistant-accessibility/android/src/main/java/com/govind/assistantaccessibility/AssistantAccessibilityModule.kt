@@ -49,6 +49,7 @@ class AssistantAccessibilityModule : Module() {
         "mimeType" to "image/png",
         "width" to capture.width,
         "height" to capture.height,
+        "packageName" to capture.packageName,
         "capturedAt" to java.time.Instant.now().toString()
       )
     }

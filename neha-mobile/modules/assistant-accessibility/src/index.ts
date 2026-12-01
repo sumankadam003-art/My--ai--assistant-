@@ -11,6 +11,7 @@ export type CapturedScreen = {
   mimeType: 'image/png';
   width: number;
   height: number;
+  packageName: string;
   capturedAt: string;
 };
 
