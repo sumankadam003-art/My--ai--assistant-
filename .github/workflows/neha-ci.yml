@@ -51,6 +51,7 @@ jobs:
               "tests.test_lords_mobile_shield",
               "tests.test_lords_mobile_renewal",
               "tests.test_app_connector_framework",
+              "tests.test_lords_mobile_connector",
           ])
           suite = unittest.TestSuite(
               loader.loadTestsFromName(module) for module in modules
