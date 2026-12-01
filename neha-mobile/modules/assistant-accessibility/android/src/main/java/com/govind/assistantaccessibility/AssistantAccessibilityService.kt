@@ -50,16 +50,22 @@ class AssistantAccessibilityService : AccessibilityService() {
         object : TakeScreenshotCallback {
           override fun onSuccess(screenshot: ScreenshotResult) {
             try {
+              val width = screenshot.hardwareBuffer.width
+              val height = screenshot.hardwareBuffer.height
               val bitmap = Bitmap.wrapHardwareBuffer(
                 screenshot.hardwareBuffer,
                 screenshot.colorSpace
               ) ?: throw IllegalStateException("Could not decode screenshot buffer.")
               val output = ByteArrayOutputStream()
-              bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                .compress(Bitmap.CompressFormat.PNG, 100, output)
-              bitmap.recycle()
-              screenshot.hardwareBuffer.close()
-              onResult(Result.success(Capture(output.toByteArray(), screenshot.hardwareBuffer.width, screenshot.hardwareBuffer.height)))
+              val softwareBitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                ?: throw IllegalStateException("Could not convert screenshot to PNG.")
+              try {
+                softwareBitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+              } finally {
+                softwareBitmap.recycle()
+                screenshot.hardwareBuffer.close()
+              }
+              onResult(Result.success(Capture(output.toByteArray(), width, height)))
             } catch (error: Throwable) {
               onResult(Result.failure(error))
             } finally {
