@@ -15,6 +15,7 @@ try:
     from .action_registry import build_default_action_manager, MOBILE_ACTION_URLS
     from .action_service_factory import build_authorized_action_service, ActionServiceConfigurationError
     from .authorized_action_service import AuthorizationError
+    from .action_authorization import ApprovalStore
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
 except ImportError:
     from neha_gateway import NehaGateway
@@ -25,6 +26,7 @@ except ImportError:
     from action_registry import build_default_action_manager, MOBILE_ACTION_URLS
     from action_service_factory import build_authorized_action_service, ActionServiceConfigurationError
     from authorized_action_service import AuthorizationError
+    from action_authorization import ApprovalStore
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
 
 # Keep this API on loopback. Do not expose it to a LAN or public interface.
@@ -38,6 +40,7 @@ _action_service_lock = threading.Lock()
 _pending_chat_plans = {}
 _pending_chat_plans_lock = threading.Lock()
 _PENDING_CHAT_PLAN_TTL_SECONDS = 120
+_connector_approvals = ApprovalStore(ttl_seconds=120)
 
 
 def _is_confirmation(message):
@@ -126,6 +129,18 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 "cloud_memory_configured": bool(NEHA_CLOUD_OWNER_ID),
             })
             return
+        if self.path == "/connectors":
+            try:
+                if not owner_auth.verify_session(self.access_token()):
+                    self.send_json(401, {"success": False, "error": "Login required"})
+                    return
+                self.send_json(200, {
+                    "success": True,
+                    "apps": request_orchestrator.list_connected_apps(),
+                })
+            except Exception:
+                self.send_json(500, {"success": False, "error": "Could not list app connectors"})
+            return
         if self.path == "/actions":
             try:
                 token = self.access_token()
@@ -168,7 +183,12 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             revoked = owner_auth.logout(token)
             self.send_json(200 if revoked else 401, {"success": bool(revoked)})
             return
-        allowed = ("/chat", "/chat/approve", "/chat/cancel", "/memory/save", "/memory/load", "/actions/approve", "/actions/execute")
+        allowed = (
+            "/chat", "/chat/approve", "/chat/cancel", "/memory/save", "/memory/load",
+            "/actions/approve", "/actions/execute",
+            "/connectors/connect", "/connectors/disconnect",
+            "/connectors/approve", "/connectors/execute",
+        )
         if self.path not in allowed:
             self.send_json(404, {"error": "Not found"})
             return
@@ -180,6 +200,72 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             payload = self.read_payload()
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
             self.send_json(400, {"error": "Invalid JSON request"})
+            return
+
+        if self.path in ("/connectors/connect", "/connectors/disconnect"):
+            app_id = payload.get("app_id")
+            if not isinstance(app_id, str) or not app_id.strip():
+                self.send_json(400, {"success": False, "error": "A valid app_id is required"})
+                return
+            result = (
+                request_orchestrator.connect_app(app_id)
+                if self.path == "/connectors/connect"
+                else request_orchestrator.disconnect_app(app_id)
+            )
+            self.send_json(200 if result.get("ok") else 409, {"success": bool(result.get("ok")), **result})
+            return
+
+        if self.path == "/connectors/approve":
+            if payload.get("owner_confirmed") is not True:
+                self.send_json(403, {"success": False, "error": "Explicit owner confirmation is required"})
+                return
+            app_id = payload.get("app_id")
+            capability_id = payload.get("capability_id")
+            arguments = payload.get("arguments", {})
+            if not isinstance(app_id, str) or not isinstance(capability_id, str) or not isinstance(arguments, dict):
+                self.send_json(400, {"success": False, "error": "Valid app, capability and arguments are required"})
+                return
+            app = next((item for item in request_orchestrator.list_connected_apps() if item.get("app_id") == app_id), None)
+            capability = next((item for item in app.get("capabilities", []) if item.get("capability_id") == capability_id), None) if app else None
+            if capability is None:
+                self.send_json(404, {"success": False, "error": "App capability is not registered"})
+                return
+            if capability.get("requires_approval") is not True:
+                self.send_json(400, {"success": False, "error": "This capability does not require an approval receipt"})
+                return
+            owner = owner_auth.verify_session(token)
+            receipt = _connector_approvals.issue(app_id + ":" + capability_id, arguments, owner["id"])
+            self.send_json(200, {
+                "success": True, "approval_token": receipt,
+                "expires_in_seconds": _connector_approvals.ttl_seconds,
+                "app_id": app_id, "capability_id": capability_id,
+            })
+            return
+
+        if self.path == "/connectors/execute":
+            app_id = payload.get("app_id")
+            capability_id = payload.get("capability_id")
+            arguments = payload.get("arguments", {})
+            receipt = payload.get("approval_token")
+            if not isinstance(app_id, str) or not isinstance(capability_id, str) or not isinstance(arguments, dict):
+                self.send_json(400, {"success": False, "error": "Valid app, capability and arguments are required"})
+                return
+            app = next((item for item in request_orchestrator.list_connected_apps() if item.get("app_id") == app_id), None)
+            capability = next((item for item in app.get("capabilities", []) if item.get("capability_id") == capability_id), None) if app else None
+            if capability is None:
+                self.send_json(404, {"success": False, "error": "App capability is not registered"})
+                return
+            owner = owner_auth.verify_session(token)
+            if capability.get("requires_approval") is True and not _connector_approvals.consume(
+                receipt, app_id + ":" + capability_id, arguments, owner["id"]
+            ):
+                self.send_json(403, {"success": False, "error": "Approval is invalid, expired, or already used"})
+                return
+            result = request_orchestrator.execute_app_capability(
+                app_id, capability_id, arguments,
+                actor=owner["id"], owner_approved=capability.get("requires_approval") is True,
+            )
+            self.send_json(200 if result.get("ok") else 409, {"success": bool(result.get("ok")), **result})
             return
 
         if self.path == "/chat/approve":
