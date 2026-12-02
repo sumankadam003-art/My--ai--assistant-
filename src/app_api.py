@@ -223,8 +223,14 @@ def _request_builtin_approval(token, action, arguments):
 def _execute_builtin_action_request(token, action, arguments, approval_token):
     """Execute a built-in through the same central authorization/dispatch path."""
     service = get_action_service()
-    service._find_action(action)
-    service._validate_arguments(action, arguments)
+    try:
+        service._find_action(action)
+    except ValueError as exc:
+        return {"success": False, "status": "action_unavailable", "action": action, "message": str(exc)}
+    try:
+        service._validate_arguments(action, arguments)
+    except ValueError as exc:
+        return {"success": False, "status": "invalid_arguments", "action": action, "message": str(exc)}
     capability_id = _builtin_capability_id(action)
     outcome = get_execution_engine().execute(
         token, capability_id, arguments,
