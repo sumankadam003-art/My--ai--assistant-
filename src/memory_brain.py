@@ -1,8 +1,6 @@
 import json
 import re
 
-from groq_brain import ask_groq
-
 
 _SECRET_PATTERNS = [
     re.compile(
@@ -96,66 +94,10 @@ def _is_grounded_suggestion(item, conversation):
 
 
 def suggest_memories(conversation):
-    if (
-        not isinstance(conversation, str)
-        or not conversation.strip()
-        or len(conversation) > _MAX_CONVERSATION_CHARS
-        or _contains_obvious_secret(conversation)
-    ):
-        return []
+    """Return no remote-generated suggestions while transcript egress is disabled.
 
-    prompt = f"""Identify useful, factual long-term memories explicitly supported by this conversation.
-Consider stable preferences, goals, and ongoing projects.
-Do not infer, invent, or guess facts.
-Exclude credentials, contact details, addresses, dates of birth,
-medical information, and other sensitive personal information.
-Return ONLY a JSON array of at most five short memory suggestions.
-Return [] if nothing qualifies.
-
-Conversation:
-{conversation}
-"""
-    try:
-        result = ask_groq(prompt)
-        if not isinstance(result, str):
-            return []
-
-        start = result.find("[")
-        end = result.rfind("]") + 1
-        if start < 0 or end <= start:
-            return []
-
-        data = json.loads(result[start:end])
-        if not isinstance(data, list):
-            return []
-
-        suggestions = []
-        seen = set()
-
-        for item in data:
-            if not isinstance(item, str):
-                continue
-
-            item = item.strip()
-            if (
-                not item
-                or len(item) > _MAX_SUGGESTION_CHARS
-                or "\n" in item
-                or _contains_obvious_secret(item)
-                or not _is_grounded_suggestion(item, conversation)
-            ):
-                continue
-
-            normalized = item.casefold()
-            if normalized in seen:
-                continue
-
-            seen.add(normalized)
-            suggestions.append(item)
-
-            if len(suggestions) == 5:
-                break
-
-        return suggestions
-    except Exception:
-        return []
+    The former implementation sent the full conversation transcript to Groq.
+    That violates the default privacy policy. Automatic AI memory suggestions
+    remain disabled until a local inference provider is available.
+    """
+    return []
