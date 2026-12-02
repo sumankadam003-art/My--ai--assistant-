@@ -15,6 +15,7 @@ class Connector:
                 "events.read", "Read calendar events",
                 required_permissions=("calendar.read",),
                 requires_approval=False,
+                input_schema={"type": "object", "properties": {"limit": {"type": "integer"}}, "required": ["limit"], "additionalProperties": False},
             ),
             AppCapability(
                 "events.create", "Create a calendar event",
@@ -58,11 +59,19 @@ class UnifiedCapabilityRegistryTests(unittest.TestCase):
         read = by_id["app.calendar.events.read"]
         create = by_id["app.calendar.events.create"]
         self.assertEqual(read["required_permissions"], ["calendar.read"])
+        self.assertEqual(read["input_schema"]["required"], ["limit"])
         self.assertFalse(read["requires_approval"])
         self.assertEqual(create["required_permissions"], ["calendar.write"])
         self.assertTrue(create["requires_approval"])
         self.assertIsNone(create["input_schema"])
         self.assertEqual(create["risk"], "unknown")
+
+    def test_connector_schema_is_validated_before_execution(self):
+        self.assertTrue(self.registry.validate_arguments("app.calendar.events.read", {"limit": 10}))
+        with self.assertRaises(ValueError):
+            self.registry.validate_arguments("app.calendar.events.read", {"limit": "many"})
+        with self.assertRaises(ValueError):
+            self.registry.validate_arguments("app.calendar.events.create", {})
 
     def test_connector_ids_are_namespaced_and_resolvable(self):
         item = self.registry.get("app.calendar.events.create")

@@ -101,6 +101,7 @@ class UnifiedCapabilityRegistry:
                         required_permissions=tuple(capability["required_permissions"]),
                         risk="unknown",
                         requires_approval=capability["requires_approval"],
+                        input_schema=capability.get("input_schema"),
                     )
                     result.append(descriptor.to_dict())
                     seen.add(canonical_id)
@@ -114,11 +115,43 @@ class UnifiedCapabilityRegistry:
                 return item
         raise KeyError("Capability is not registered.")
 
+    def validate_arguments(self, capability_id, arguments):
+        """Validate a capability against its trusted declared input schema."""
+        item = self.get(capability_id)
+        if item["source"] == "builtin":
+            return self.builtin_registry.validate_arguments(capability_id, arguments)
+        schema = item.get("input_schema")
+        if not isinstance(schema, Mapping) or schema.get("type") != "object":
+            raise ValueError("Connector capability has no trusted input schema.")
+        if not isinstance(arguments, Mapping):
+            raise ValueError("Arguments must be an object.")
+        properties = schema.get("properties", {})
+        required = schema.get("required", [])
+        if not isinstance(properties, Mapping) or not isinstance(required, list):
+            raise ValueError("Connector input schema is malformed.")
+        if schema.get("additionalProperties") is False and set(arguments) - set(properties):
+            raise ValueError("Unexpected connector argument field.")
+        if any(key not in arguments for key in required):
+            raise ValueError("A required connector argument is missing.")
+        for key, value in arguments.items():
+            definition = properties.get(key)
+            if definition is None:
+                continue
+            expected = definition.get("type") if isinstance(definition, Mapping) else None
+            if expected == "string":
+                if not isinstance(value, str):
+                    raise ValueError(key + " must be a string.")
+                if len(value) < definition.get("minLength", 0) or len(value) > definition.get("maxLength", 1000000):
+                    raise ValueError(key + " has an invalid length.")
+            elif expected == "boolean" and not isinstance(value, bool):
+                raise ValueError(key + " must be a boolean.")
+            elif expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
+                raise ValueError(key + " must be an integer.")
+        return True
+
     def validate_builtin_arguments(self, capability_id, arguments):
-        """Delegate schema validation only for built-ins; connectors own theirs."""
+        """Backward-compatible built-in schema validator."""
         item = self.get(capability_id)
         if item["source"] != "builtin":
-            raise ValueError(
-                "Connector argument validation belongs to its trusted adapter."
-            )
+            raise ValueError("This is not a built-in capability.")
         return self.builtin_registry.validate_arguments(capability_id, arguments)

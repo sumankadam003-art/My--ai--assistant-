@@ -79,5 +79,32 @@ class AppAPISecurityTests(unittest.TestCase):
             self.assertEqual(response.status_code, 401, path)
 
 
+    def test_central_execution_approval_and_android_handoff(self):
+        import httpx
+        token = self.login()
+        with patch.dict(os.environ, {"NEHA_ACTION_PERMISSIONS": "app.youtube"}):
+            approval_response = httpx.post(
+                self.base + "/execution/approve",
+                json={"capability_id": "app.youtube.open", "arguments": {}, "owner_confirmed": True},
+                headers={"Authorization": f"Bearer {token}"}, timeout=3,
+            )
+            self.assertEqual(approval_response.status_code, 200)
+            approval = approval_response.json()
+            self.assertTrue(approval["success"])
+            execution_response = httpx.post(
+                self.base + "/execution/execute",
+                json={"capability_id": "app.youtube.open", "arguments": {}, "target": "android", "approval_token": approval["approval_token"]},
+                headers={"Authorization": f"Bearer {token}"}, timeout=3,
+            )
+            self.assertEqual(execution_response.status_code, 200)
+            execution = execution_response.json()["execution"]
+            self.assertEqual(execution["status"], "handoff_required")
+            self.assertEqual(execution["data"]["url"], "https://www.youtube.com")
+            replay = httpx.post(
+                self.base + "/execution/execute",
+                json={"capability_id": "app.youtube.open", "arguments": {}, "target": "android", "approval_token": approval["approval_token"]},
+                headers={"Authorization": f"Bearer {token}"}, timeout=3,
+            )
+            self.assertEqual(replay.status_code, 403)
 if __name__ == "__main__":
     unittest.main()

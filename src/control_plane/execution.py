@@ -113,6 +113,14 @@ class CentralExecutionEngine:
                     "unsupported", "Capability must execute through its app connector.",
                     target, capability_id, owner_id,
                 )
+            registry = getattr(self.authorization_service, "capability_registry", None)
+            validator = getattr(registry, "validate_arguments", None)
+            if not callable(validator):
+                return ExecutionOutcome("unsupported", "Trusted connector input validation is unavailable.", target, capability_id, owner_id)
+            try:
+                validator(capability_id, clean_arguments)
+            except Exception:
+                return ExecutionOutcome("failed", "Connector arguments failed trusted schema validation.", target, capability_id, owner_id)
         elif source == "builtin":
             if target == "app_connector":
                 return ExecutionOutcome(
@@ -126,7 +134,7 @@ class CentralExecutionEngine:
                     target, capability_id, owner_id,
                 )
             registry = getattr(self.authorization_service, "capability_registry", None)
-            validator = getattr(registry, "validate_builtin_arguments", None)
+            validator = getattr(registry, "validate_arguments", None)
             if not callable(validator):
                 return ExecutionOutcome(
                     "unsupported", "Trusted built-in argument validation is unavailable.",

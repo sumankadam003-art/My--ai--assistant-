@@ -19,6 +19,7 @@ try:
     from .authorized_action_service import AuthorizationError
     from .action_authorization import ApprovalStore
     from .control_plane.authorization import CentralAuthorizationService, CapabilityAuthorizationError
+    from .control_plane.execution import CentralExecutionEngine
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 except ImportError:
@@ -32,6 +33,7 @@ except ImportError:
     from authorized_action_service import AuthorizationError
     from action_authorization import ApprovalStore
     from control_plane.authorization import CentralAuthorizationService, CapabilityAuthorizationError
+    from control_plane.execution import CentralExecutionEngine
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 
@@ -89,6 +91,8 @@ _PENDING_CHAT_PLAN_TTL_SECONDS = 120
 _central_approvals = ApprovalStore(ttl_seconds=120)
 _central_authorization = None
 _central_authorization_auth = None
+_execution_engine = None
+_execution_engine_auth = None
 
 
 def get_central_authorization():
@@ -103,6 +107,87 @@ def get_central_authorization():
         )
         _central_authorization_auth = owner_auth
     return _central_authorization
+
+
+def _python_execution_adapter(*, descriptor, arguments, owner_id):
+    """Run an existing trusted Termux action after central authorization."""
+    action = descriptor.get("legacy_action")
+    if not isinstance(action, str) or action == "send_sms":
+        return {"status": "unsupported", "message": "This capability is not supported by the Termux Python adapter."}
+    service = get_action_service()
+    result = service._bridge.execute(
+        action, arguments=arguments, actor=owner_id, approved=True,
+    )
+    if getattr(result, "status", None) == "executed_unverified":
+        return {
+            "status": "unverified",
+            "message": result.message or "The Termux action returned; physical outcome was not independently verified.",
+            "data": {"action": action, "request_id": result.request_id},
+        }
+    return {
+        "status": "failed",
+        "message": getattr(result, "message", "The Termux action did not complete."),
+        "data": {"action": action, "engine_status": getattr(result, "status", "unknown")},
+    }
+
+
+def _android_execution_adapter(*, descriptor, arguments, owner_id):
+    """Return a narrowly scoped handoff for actions the mobile app can perform."""
+    action = descriptor.get("legacy_action")
+    if action in MOBILE_ACTION_URLS:
+        return {
+            "status": "handoff_required",
+            "message": "Review and open the requested app on Android.",
+            "data": {"operation": "open_url", "url": MOBILE_ACTION_URLS[action], "action": action},
+        }
+    if action == "send_sms":
+        clean = get_action_service()._validate_arguments(action, arguments)
+        return {
+            "status": "handoff_required",
+            "message": "Review the recipient and message in the Android SMS composer, then press Send yourself.",
+            "data": {"operation": "compose_sms", "recipient": clean["recipient"], "message": clean["message"]},
+        }
+    return {
+        "status": "unsupported",
+        "message": "This Android capability has no mobile execution adapter yet.",
+        "data": {"action": action or ""},
+    }
+
+
+def _connector_execution_adapter(*, descriptor, arguments, owner_id):
+    capability_id = descriptor.get("capability_id", "")
+    parts = capability_id.split(".", 2)
+    if len(parts) != 3 or parts[0] != "app":
+        return {"status": "failed", "message": "Connector capability ID is malformed."}
+    result = request_orchestrator.execute_app_capability(
+        parts[1], parts[2], arguments, actor=owner_id, owner_approved=True,
+    )
+    if result.get("status") == "completed" and result.get("verification") == "verified":
+        status = "completed"
+    elif result.get("status") == "unverified":
+        status = "unverified"
+    else:
+        status = "failed"
+    return {
+        "status": status,
+        "message": result.get("message") or "Connector execution returned no message.",
+        "data": {"app_id": parts[1], "capability_id": parts[2], "verification": result.get("verification")},
+    }
+
+
+def get_execution_engine():
+    global _execution_engine, _execution_engine_auth
+    if _execution_engine is None or _execution_engine_auth is not owner_auth:
+        _execution_engine = CentralExecutionEngine(
+            authorization_service=get_central_authorization(),
+            adapters={
+                "python": _python_execution_adapter,
+                "android": _android_execution_adapter,
+                "app_connector": _connector_execution_adapter,
+            },
+        )
+        _execution_engine_auth = owner_auth
+    return _execution_engine
 
 
 def _builtin_capability_id(action):
@@ -260,6 +345,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             "/actions/approve", "/actions/execute",
             "/connectors/connect", "/connectors/disconnect",
             "/connectors/approve", "/connectors/execute", "/screen/analyse",
+            "/execution/approve", "/execution/execute",
         )
         if self.path not in allowed:
             self.send_json(404, {"error": "Not found"})
@@ -272,6 +358,46 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             payload = self.read_payload()
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
             self.send_json(400, {"error": "Invalid JSON request"})
+            return
+
+        if self.path == "/execution/approve":
+            capability_id = payload.get("capability_id")
+            arguments = payload.get("arguments", {})
+            if not isinstance(capability_id, str) or not isinstance(arguments, dict):
+                self.send_json(400, {"success": False, "error": "A capability ID and argument object are required"})
+                return
+            try:
+                approval = get_central_authorization().request_approval(
+                    token, capability_id, arguments,
+                    owner_confirmed=payload.get("owner_confirmed") is True,
+                )
+                self.send_json(200, approval)
+            except CapabilityAuthorizationError as exc:
+                self.send_json(403, {"success": False, "error": str(exc)})
+            except (AuthorizationError, ValueError) as exc:
+                self.send_json(400, {"success": False, "error": str(exc)})
+            return
+
+        if self.path == "/execution/execute":
+            capability_id = payload.get("capability_id")
+            arguments = payload.get("arguments", {})
+            target = payload.get("target")
+            if not isinstance(capability_id, str) or not isinstance(arguments, dict) or not isinstance(target, str):
+                self.send_json(400, {"success": False, "error": "Capability ID, target and argument object are required"})
+                return
+            try:
+                outcome = get_execution_engine().execute(
+                    token, capability_id, arguments,
+                    target=target, approval_token=payload.get("approval_token"),
+                )
+                data = outcome.to_dict()
+                success = outcome.status in {"completed", "handoff_required", "unverified"}
+                status_code = 200 if success else (403 if outcome.status == "authorization_denied" else 409)
+                self.send_json(status_code, {"success": success, "execution": data})
+            except ValueError as exc:
+                self.send_json(400, {"success": False, "error": str(exc)})
+            except Exception:
+                self.send_json(500, {"success": False, "error": "Execution request failed safely"})
             return
 
         if self.path == "/screen/analyse":

@@ -7,9 +7,12 @@ class FakeCapabilityRegistry:
     def __init__(self):
         self.validated = []
 
-    def validate_builtin_arguments(self, capability_id, arguments):
+    def validate_arguments(self, capability_id, arguments):
         self.validated.append((capability_id, dict(arguments)))
-        if set(arguments) - {"mode"}:
+        if capability_id.startswith("app."):
+            if set(arguments) - {"query"} or not isinstance(arguments.get("query"), str):
+                raise ValueError("Invalid connector arguments.")
+        elif set(arguments) - {"mode"}:
             raise ValueError("Unexpected argument.")
         return True
 
@@ -78,6 +81,7 @@ class CentralExecutionEngineTests(unittest.TestCase):
         self.auth.descriptor = {
             "capability_id": "app.calendar.create",
             "source": "app_connector",
+            "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"], "additionalProperties": False},
         }
         result = self.engine.execute(
             "session", "app.calendar.create", {}, target="python",
@@ -85,6 +89,17 @@ class CentralExecutionEngineTests(unittest.TestCase):
         self.assertEqual(result.status, "unsupported")
         self.assertEqual(self.calls, [])
 
+    def test_typed_connector_routes_through_connector_adapter(self):
+        self.auth.descriptor = {"capability_id": "app.calendar.search", "source": "app_connector", "input_schema": {"type": "object"}}
+        result = self.engine.execute("session", "app.calendar.search", {"query": "tomorrow"}, target="app_connector", approval_token="receipt")
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(result.message, "Connector operation verified.")
+
+    def test_invalid_connector_arguments_never_reach_adapter(self):
+        self.auth.descriptor = {"capability_id": "app.calendar.search", "source": "app_connector", "input_schema": {"type": "object"}}
+        result = self.engine.execute("session", "app.calendar.search", {"unexpected": "value"}, target="app_connector")
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(self.calls, [])
     def test_builtin_capability_cannot_use_connector_adapter(self):
         result = self.engine.execute(
             "session", "device.camera.open", {}, target="app_connector",

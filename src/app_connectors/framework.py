@@ -4,6 +4,7 @@ Connectors are trusted, explicitly registered adapters. This module does not
 load arbitrary Python files, discover apps by scraping, or bypass app security.
 A connector must report verification separately from whether an action ran.
 """
+from copy import deepcopy
 from dataclasses import dataclass
 from threading import RLock
 from typing import Any, Mapping, Optional, Protocol, Sequence
@@ -17,6 +18,7 @@ class AppCapability:
     description: str
     required_permissions: tuple = ()
     requires_approval: bool = True
+    input_schema: Optional[Mapping[str, Any]] = None
 
     def __post_init__(self):
         if not isinstance(self.capability_id, str) or not self.capability_id.strip():
@@ -31,6 +33,10 @@ class AppCapability:
         object.__setattr__(self, "required_permissions", permissions)
         if not isinstance(self.requires_approval, bool):
             raise TypeError("requires_approval must be boolean.")
+        if self.input_schema is not None:
+            if not isinstance(self.input_schema, Mapping) or self.input_schema.get("type") != "object":
+                raise TypeError("input_schema must be an object schema.")
+            object.__setattr__(self, "input_schema", deepcopy(dict(self.input_schema)))
 
 
 @dataclass(frozen=True)
@@ -163,6 +169,7 @@ class AppConnectorRegistry:
                         "description": cap.description,
                         "required_permissions": list(cap.required_permissions),
                         "requires_approval": cap.requires_approval,
+                        "input_schema": deepcopy(cap.input_schema),
                     }
                     for cap in self._capabilities[app_id].values()
                 ],

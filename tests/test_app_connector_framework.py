@@ -22,6 +22,7 @@ class FakeConnector:
                 "Read demo state",
                 required_permissions=("demo.read",),
                 requires_approval=False,
+                input_schema={"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"], "additionalProperties": False},
             ),
             AppCapability(
                 "demo.change",
@@ -60,6 +61,7 @@ class AppConnectorFrameworkTests(unittest.TestCase):
         apps = self.registry.list_apps()
         self.assertEqual(len(apps), 1)
         self.assertEqual(apps[0]["app_id"], "demo")
+        self.assertEqual(apps[0]["capabilities"][0]["input_schema"]["required"], ["key"])
         self.assertEqual(
             [item["capability_id"] for item in apps[0]["capabilities"]],
             ["demo.read", "demo.change"],
