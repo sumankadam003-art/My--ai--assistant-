@@ -81,7 +81,7 @@ class AppAPISecurityTests(unittest.TestCase):
 
     def test_central_execution_approval_and_android_handoff(self):
         import httpx
-        token = self.login()
+        token = self.auth._issue_session(self.auth.owner_id, None)["access_token"]
         with patch.dict(os.environ, {"NEHA_ACTION_PERMISSIONS": "app.youtube"}):
             approval_response = httpx.post(
                 self.base + "/execution/approve",
