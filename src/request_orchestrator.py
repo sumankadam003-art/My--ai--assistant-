@@ -7,11 +7,13 @@ try:
     from .neha_gateway import NehaGateway
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.reasoning import CentralReasoningEngine
+    from .control_plane.capabilities import UnifiedCapabilityRegistry
 except ImportError:
     from action_brain import ActionBrain, ActionPlanningError
     from neha_gateway import NehaGateway
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.reasoning import CentralReasoningEngine
+    from control_plane.capabilities import UnifiedCapabilityRegistry
 
 
 class RequestOrchestrator:
@@ -28,10 +30,19 @@ class RequestOrchestrator:
         # vision providers are injected by trusted application startup code.
         self.connector_runtime = connector_runtime or AppConnectorRuntime()
         self.screen_runtime = screen_runtime or ScreenUnderstandingRuntime()
+        # One live, read-only catalogue combines trusted built-ins and app
+        # connector declarations. Execution remains with their existing owners.
+        self.capability_registry = UnifiedCapabilityRegistry(
+            builtin_registry=getattr(self.action_brain, "registry", None),
+            connector_registry=self.connector_runtime.registry,
+        )
         # Construct the reasoning layer only when chat routing is requested.
         # This keeps connector-only use cases and lightweight integrations
         # from requiring chat-capable gateway/planner objects at initialization.
         self.reasoning_engine = None
+
+    def list_capabilities(self):
+        return self.capability_registry.list_capabilities()
 
     def list_connected_apps(self):
         return self.connector_runtime.apps()
