@@ -1,4 +1,3 @@
-import json
 import re
 
 
@@ -52,8 +51,6 @@ _SECRET_PATTERNS = [
     ),
 ]
 
-_MAX_CONVERSATION_CHARS = 20_000
-_MAX_SUGGESTION_CHARS = 500
 _STOP_WORDS = {
     "about", "after", "again", "also", "and", "are", "because",
     "been", "being", "but", "can", "could", "from", "have", "her",
