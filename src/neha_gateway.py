@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 
 class NehaGateway:
-    """Central gateway for AI providers and local/cloud memory."""
+    """Central gateway that applies privacy rules before remote AI inference."""
 
     def __init__(self):
         # Gemini is the primary conversational model; Groq is the fallback.
@@ -17,7 +17,7 @@ class NehaGateway:
         ]
 
     def ask(self, prompt, history=None, user_id=None):
-        """Send only the current message to remote providers; never export memory/history.""
+        """Send only the current message to remote providers; never export memory/history."""
 
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("Prompt must be a non-empty string.")
@@ -39,12 +39,12 @@ class NehaGateway:
         # do not forward prior conversation turns. The current prompt is still
         # sent to the selected external provider.
         shared_prompt = (
-            "NEHA'S RESPONSE RULES:\\n"
-            "- Never invent personal memories, places, events, or conversations.\\n"
-            "- Never present guesses as facts or saved memories.\\n"
-            "- If you do not know something, say so honestly.\\n"
-            "- Be warm, respectful, friendly, and concise.\\n"
-            "\\nUser message:\\n" + prompt
+            "NEHA'S RESPONSE RULES:\n"
+            "- Never invent personal memories, places, events, or conversations.\n"
+            "- Never present guesses as facts or saved memories.\n"
+            "- If you do not know something, say so honestly.\n"
+            "- Be warm, respectful, friendly, and concise.\n"
+            "\nUser message:\n" + prompt
         )
         for name, provider in self.providers:
             try:
