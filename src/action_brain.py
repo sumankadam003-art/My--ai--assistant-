@@ -120,8 +120,9 @@ class ActionBrain:
             "and owner approval separately.\n"
             "CAPABILITY CATALOGUE:\n"
             + json.dumps(catalogue, ensure_ascii=False, separators=(",", ":"))
-            + "\nRECENT CONVERSATION:\n"
-            + json.dumps(history, ensure_ascii=False, separators=(",", ":"))
+            + "\nPRIVACY POLICY:\\n"
+            + "Only the current user request is shared with external AI providers. "
+            + "Previous conversation history and saved memories are not included.\\n"
             + "\nUSER REQUEST:\n"
             + request
         )
@@ -195,8 +196,10 @@ class ActionBrain:
         if len(request) > MAX_REQUEST_CHARS:
             raise ActionPlanningError("The user request is too long.")
 
-        safe_history = self._clean_history(history)
-        prompt = self._build_prompt(request, safe_history)
+        # Validate the supplied local history shape, but never include it in a
+        # prompt sent to an external provider.
+        self._clean_history(history)
+        prompt = self._build_prompt(request, [])
         failures = []
         last_validation_error = None
         for name, provider in self.providers:
