@@ -27,7 +27,7 @@ class ProviderPrivacyTests(unittest.TestCase):
                 "finishReason": "STOP",
             }]
         })
-        with patch.object(gemini_brain.KEY_FILE, "read_text", return_value="GEMINI_API_KEY=test"), patch(
+        with patch("pathlib.Path.read_text", return_value="GEMINI_API_KEY=test"), patch(
             "src.gemini_brain.urllib.request.urlopen", return_value=response
         ) as urlopen:
             answer = gemini_brain.ask_gemini(
@@ -45,7 +45,7 @@ class ProviderPrivacyTests(unittest.TestCase):
         response = FakeResponse({
             "choices": [{"message": {"content": "Groq answer"}}]
         })
-        with patch.object(groq_brain.KEY_FILE, "read_text", return_value="GROQ_API_KEY=test"), patch(
+        with patch("pathlib.Path.read_text", return_value="GROQ_API_KEY=test"), patch(
             "src.groq_brain.urllib.request.urlopen", return_value=response
         ) as urlopen:
             answer = groq_brain.ask_groq(
