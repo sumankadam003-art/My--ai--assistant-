@@ -147,10 +147,16 @@ class AppConnectorRegistry:
             items = list(self._connectors.items())
         result = []
         for app_id, connector in items:
+            # Connection-state reporting is observational only. A faulty
+            # connector must not make its declared capabilities disappear.
+            try:
+                connected = connector.is_connected() is True
+            except Exception:
+                connected = False
             result.append({
                 "app_id": app_id,
                 "display_name": connector.display_name,
-                "connected": bool(connector.is_connected()),
+                "connected": connected,
                 "capabilities": [
                     {
                         "capability_id": cap.capability_id,

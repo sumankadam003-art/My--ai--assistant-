@@ -3,8 +3,9 @@
 The catalogue merges trusted metadata only. It never exposes handlers, grants
 permissions, changes approval requirements, or makes connectors executable.
 """
+from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Mapping, Optional
 
 try:
     from ..capability_registry import DEFAULT_CAPABILITY_REGISTRY
@@ -27,10 +28,9 @@ class CapabilityDescriptor:
     required_permissions: tuple = ()
     risk: str = "unknown"
     requires_approval: bool = True
-    input_schema: Mapping[str, Any] = None
+    input_schema: Optional[Mapping[str, Any]] = None
 
     def to_dict(self):
-        from copy import deepcopy
         return {
             "capability_id": self.capability_id,
             "source": self.source,
@@ -41,7 +41,7 @@ class CapabilityDescriptor:
             "required_permissions": list(self.required_permissions),
             "risk": self.risk,
             "requires_approval": self.requires_approval,
-            "input_schema": deepcopy(self.input_schema) if self.input_schema is not None else None,
+            "input_schema": deepcopy(self.input_schema),
         }
 
 
@@ -55,11 +55,13 @@ class UnifiedCapabilityRegistry:
     """
 
     def __init__(self, *, builtin_registry=None, connector_registry=None):
-        self.builtin_registry = builtin_registry or DEFAULT_CAPABILITY_REGISTRY
+        self.builtin_registry = (
+            builtin_registry if builtin_registry is not None
+            else DEFAULT_CAPABILITY_REGISTRY
+        )
         self.connector_registry = connector_registry
 
     def list_capabilities(self):
-        from copy import deepcopy
         result = []
         seen = set()
         for item in self.builtin_registry.list_capabilities():
@@ -72,8 +74,12 @@ class UnifiedCapabilityRegistry:
                 required_permissions=(item["permission"],),
                 risk=item["risk"],
                 requires_approval=item["requires_approval"],
-                input_schema=deepcopy(item["input_schema"]),
+                input_schema=item["input_schema"],
             )
+            if descriptor.capability_id in seen:
+                raise DuplicateCapabilityError(
+                    "Duplicate canonical capability ID: " + descriptor.capability_id
+                )
             result.append(descriptor.to_dict())
             seen.add(descriptor.capability_id)
 
@@ -112,5 +118,7 @@ class UnifiedCapabilityRegistry:
         """Delegate schema validation only for built-ins; connectors own theirs."""
         item = self.get(capability_id)
         if item["source"] != "builtin":
-            raise ValueError("Connector argument validation belongs to its trusted adapter.")
+            raise ValueError(
+                "Connector argument validation belongs to its trusted adapter."
+            )
         return self.builtin_registry.validate_arguments(capability_id, arguments)

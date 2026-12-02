@@ -61,6 +61,8 @@ class UnifiedCapabilityRegistryTests(unittest.TestCase):
         self.assertFalse(read["requires_approval"])
         self.assertEqual(create["required_permissions"], ["calendar.write"])
         self.assertTrue(create["requires_approval"])
+        self.assertIsNone(create["input_schema"])
+        self.assertEqual(create["risk"], "unknown")
 
     def test_connector_ids_are_namespaced_and_resolvable(self):
         item = self.registry.get("app.calendar.events.create")
@@ -72,9 +74,7 @@ class UnifiedCapabilityRegistryTests(unittest.TestCase):
     def test_builtin_argument_validation_delegates_to_existing_schema(self):
         self.assertTrue(self.registry.validate_builtin_arguments("device.battery", {}))
         with self.assertRaises(ValueError):
-            self.registry.validate_builtin_arguments(
-                "app.calendar.events.read", {}
-            )
+            self.registry.validate_builtin_arguments("app.calendar.events.read", {})
 
     def test_catalogue_does_not_expose_handlers_or_mutate_source_schema(self):
         items = self.registry.list_capabilities()
@@ -96,6 +96,31 @@ class UnifiedCapabilityRegistryTests(unittest.TestCase):
 
         self.connectors.register(ExtraConnector())
         self.assertIsNotNone(self.registry.get("app.notes.notes.read"))
+
+    def test_empty_injected_registry_is_not_replaced_by_global_defaults(self):
+        empty = UnifiedCapabilityRegistry(
+            builtin_registry=CapabilityRegistry(capabilities=()),
+            connector_registry=None,
+        )
+        self.assertEqual(empty.list_capabilities(), [])
+
+    def test_connection_probe_failure_does_not_hide_registered_capabilities(self):
+        class BrokenConnectionConnector(Connector):
+            app_id = "broken"
+
+            def is_connected(self):
+                raise RuntimeError("connection state unavailable")
+
+        registry = AppConnectorRegistry()
+        registry.register(BrokenConnectionConnector())
+        catalogue = UnifiedCapabilityRegistry(
+            builtin_registry=CapabilityRegistry(capabilities=()),
+            connector_registry=registry,
+        )
+        self.assertEqual(
+            catalogue.get("app.broken.events.read")["source"],
+            "app_connector",
+        )
 
 
 if __name__ == "__main__":
