@@ -22,9 +22,12 @@ export default function AppTabs() {
 
       <NativeTabs.Trigger name="actions">
         <NativeTabs.Trigger.Label>Actions</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          sf={{ default: 'bolt', selected: 'bolt.fill' }}
-          />
+        <NativeTabs.Trigger.Icon sf={{ default: 'bolt', selected: 'bolt.fill' }} />
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="screen-control">
+        <NativeTabs.Trigger.Label>Screen</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf={{ default: 'viewfinder', selected: 'viewfinder' }} />
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="explore">

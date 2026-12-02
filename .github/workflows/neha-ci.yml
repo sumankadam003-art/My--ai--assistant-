@@ -50,6 +50,13 @@ jobs:
           modules.extend([
               "tests.test_lords_mobile_shield",
               "tests.test_lords_mobile_renewal",
+              "tests.test_app_connector_framework",
+              "tests.test_lords_mobile_connector",
+              "tests.test_screen_control_policy",
+              "tests.test_screen_vision",
+              "tests.test_app_connector_runtime",
+              "tests.test_request_orchestrator_connectors",
+              "tests.test_local_vision_provider",
           ])
           suite = unittest.TestSuite(
               loader.loadTestsFromName(module) for module in modules
@@ -81,6 +88,20 @@ jobs:
 
       - name: Check TypeScript types
         run: npx tsc --noEmit
+
+      - name: Set up Java for Android compilation
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Generate Android project and validate local module autolinking
+        run: |
+          npx expo prebuild --platform android --no-install --clean
+          npx expo-modules-autolinking resolve --platform android
+
+      - name: Compile Android app and native accessibility module
+        run: cd android && ./gradlew :app:assembleDebug --no-daemon
 
   repository-hygiene:
     name: Repository secret-file guard
