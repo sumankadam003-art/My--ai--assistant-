@@ -10,14 +10,66 @@ import app_api
 
 
 class FakeCentralAuthorization:
+    ACTION_IDS = {
+        "safe test": "device.battery",
+        "send_sms": "messaging.sms.compose",
+        **{action: "app." + action.split()[1] + ".open" for action in app_api.MOBILE_ACTION_URLS},
+    }
+
+    class Registry:
+        @staticmethod
+        def validate_builtin_arguments(capability_id, arguments):
+            return True
+
+    def __init__(self):
+        self.capability_registry = self.Registry()
+
     def authorize_request(self, token, capability_id):
         return {"owner_id": "test-owner", "descriptor": {"capability_id": capability_id}}
 
+    def request_approval(self, token, capability_id, arguments, *, owner_confirmed):
+        if owner_confirmed is not True:
+            raise PermissionError("confirmation required")
+        return {"success": True, "approval_token": "single-use-token", "expires_in_seconds": 120}
+
+    def authorize_execution(self, token, capability_id, arguments, approval_token=None):
+        action = next((name for name, value in self.ACTION_IDS.items() if value == capability_id), None)
+        if token != "valid" or approval_token != "single-use-token" or action is None:
+            raise PermissionError("approval denied")
+        return {
+            "owner_id": "test-owner",
+            "descriptor": {
+                "capability_id": capability_id,
+                "source": "builtin",
+                "legacy_action": action,
+                "platforms": ["android", "termux"],
+            },
+        }
+
 
 class FakeActionService:
+    class Bridge:
+        def __init__(self, service):
+            self.service = service
+
+        def execute(self, action, *, arguments, actor, approved):
+            if approved is not True or actor != "test-owner":
+                return {"success": False, "status": "permission_denied", "action": action}
+            self.service.executed.append(action)
+            if action in self.service.fail_actions:
+                return {"success": False, "status": "execution_failed", "action": action}
+            return {
+                "success": True,
+                "status": "executed_unverified",
+                "action": action,
+                "message": "Test action ran",
+                "verification": "not_performed",
+            }
+
     def __init__(self):
         self.executed = []
         self.fail_actions = set()
+        self._bridge = self.Bridge(self)
 
     def list_actions(self, identity=None):
         return [
@@ -26,13 +78,15 @@ class FakeActionService:
         ]
 
     def _find_action(self, action):
-        if action not in ("safe test", "send_sms"):
+        if action not in ("safe test", "send_sms", *app_api.MOBILE_ACTION_URLS):
             raise ValueError("This action is not registered.")
         return {"name": action, "enabled": True}
 
     @staticmethod
     def _validate_arguments(action, arguments):
         if action == "safe test" and arguments == {}:
+            return {}
+        if action in app_api.MOBILE_ACTION_URLS and arguments == {}:
             return {}
         if action == "send_sms" and set(arguments) == {"recipient", "message"}:
             return arguments
@@ -426,7 +480,11 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             self.assertIs(app_api.get_execution_engine(), engine)
         factory.assert_called_once_with(
             authorization_service=central_auth,
-            adapters={"app_connector": app_api._execute_app_connector},
+            adapters={
+                "app_connector": app_api._execute_app_connector,
+                "android": app_api._execute_builtin_action,
+                "python": app_api._execute_builtin_action,
+            },
         )
 
     def test_connector_adapter_routes_to_registered_runtime_and_preserves_verification(self):
