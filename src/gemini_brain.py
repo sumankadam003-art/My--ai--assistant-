@@ -10,8 +10,6 @@ MODEL = "gemini-3.8-flash"
 
 MAX_RESPONSE_BYTES = 1_048_576
 MAX_PROMPT_CHARS = 20_000
-MAX_HISTORY_MESSAGE_CHARS = 10_000
-MAX_HISTORY_TOTAL_CHARS = 100_000
 
 
 def ask_gemini(prompt, history=None):
@@ -20,13 +18,8 @@ def ask_gemini(prompt, history=None):
     if len(prompt) > MAX_PROMPT_CHARS:
         raise ValueError("Prompt exceeds the 20,000-character limit.")
 
-    if history is None:
-        history = []
-    elif not isinstance(history, list):
-        raise ValueError("History must be a list.")
-
-    # Deliberately discard caller-supplied history. External inference receives
-    # only the current prompt; saved memories and prior turns stay local.
+    # Deliberately discard caller-supplied history. The parameter remains for
+    # backwards compatibility, but remote requests contain only the current prompt.
 
     env = {}
     try:
