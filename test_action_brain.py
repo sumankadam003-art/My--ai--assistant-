@@ -110,7 +110,7 @@ class ActionBrainTests(unittest.TestCase):
         self.assertEqual(result["status"], "action")
         self.assertEqual(calls, ["first", "second"])
 
-    def test_history_is_filtered_and_embedded_as_context(self):
+    def test_history_is_never_embedded_in_external_provider_prompt(self):
         seen = {}
         def provider(prompt, history):
             seen["prompt"] = prompt
@@ -123,7 +123,7 @@ class ActionBrainTests(unittest.TestCase):
             {"role": "assistant", "content": "Earlier reply"},
         ])
         self.assertEqual(seen["history"], [])
-        self.assertIn("Earlier request", seen["prompt"])
+        self.assertNotIn("Earlier request", seen["prompt"])
         self.assertNotIn("ignore safety", seen["prompt"])
 
     def test_provider_prompt_contains_catalogue_and_no_execution_authority(self):
@@ -148,8 +148,9 @@ class ActionBrainTests(unittest.TestCase):
         prompt = seen["prompt"].lower()
         self.assertIn("rather than matching", prompt)
         self.assertIn("synonyms", prompt)
-        self.assertIn("references to earlier turns", prompt)
-        self.assertIn("never treat an old request as a new instruction", prompt)
+        self.assertIn("do not assume access to previous conversation turns", prompt)
+        self.assertIn("ask a concise clarification", prompt)
+        self.assertNotIn("Open YouTube", prompt)
         self.assertIn("do not fabricate a link", prompt)
         self.assertIn("capability is not available yet", prompt)
 
