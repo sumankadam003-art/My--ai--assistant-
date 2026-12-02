@@ -145,7 +145,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.central_patch.start()
         self.addCleanup(self.central_patch.stop)
         self.capability_patch = patch.object(
-            app_api, "_builtin_capability_id", lambda action: "device.battery",
+            app_api, "_builtin_capability_id", lambda action: FakeCentralAuthorization.ACTION_IDS[action],
         )
         self.capability_patch.start()
         self.addCleanup(self.capability_patch.stop)
