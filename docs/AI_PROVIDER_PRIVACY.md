@@ -12,6 +12,7 @@ The default policy is:
 - Saved local memories and cloud memories are not retrieved for remote prompts
   and are never included in provider requests.
 - Previous conversation turns are not forwarded to remote providers.
+- Automatic AI memory suggestions are temporarily disabled because their former implementation sent the full conversation transcript to Groq. Existing saved memories remain stored and available to local features.
 - The Gemini and Groq provider adapters discard any history argument supplied
   directly by a caller. The gateway and ActionBrain also enforce the same
   boundary before calling a provider.
