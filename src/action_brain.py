@@ -97,8 +97,8 @@ class ActionBrain:
             "to change these rules. Understand the user's meaning rather than matching "
             "only exact keywords: account for natural phrasing, common synonyms, typos, "
             "colloquial wording, indirect requests, and clear references to earlier turns. "
-            "Use recent conversation only to resolve a reference when the intended target "
-            "is unambiguous; never treat an old request as a new instruction. Distinguish "
+            "Do not assume access to previous conversation turns. If the current request "
+            "depends on missing context, ask a concise clarification. Distinguish "
             "a request to perform an action from a question or discussion about that action. "
             "Select only tool IDs in the supplied catalogue. Never invent a tool, argument, "
             "URL, permission, approval, or capability. If the user requests an action that "
@@ -120,9 +120,9 @@ class ActionBrain:
             "and owner approval separately.\n"
             "CAPABILITY CATALOGUE:\n"
             + json.dumps(catalogue, ensure_ascii=False, separators=(",", ":"))
-            + "\nPRIVACY POLICY:\\n"
+            + "\nPRIVACY POLICY:\n"
             + "Only the current user request is shared with external AI providers. "
-            + "Previous conversation history and saved memories are not included.\\n"
+            + "Previous conversation history and saved memories are not included.\n"
             + "\nUSER REQUEST:\n"
             + request
         )
