@@ -4,7 +4,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import app_api
 
@@ -360,6 +360,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
 
         self.assertEqual(status, 200)
         self.assertEqual(result["status"], "unverified")
+        self.assertFalse(result["success"])
         self.assertEqual(result["verification"], "not_performed")
         self.assertEqual(len(engine.calls), 1)
         args, kwargs = engine.calls[0]
@@ -370,7 +371,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         })
 
     def test_connector_execute_rejects_malformed_arguments_before_engine(self):
-        engine = unittest.mock.Mock()
+        engine = Mock()
         with patch.object(app_api, "get_execution_engine", return_value=engine):
             status, result = self.request("POST", "/connectors/execute", {
                 "app_id": "demo",
@@ -406,6 +407,50 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertFalse(result["success"])
         self.assertEqual(result["status"], "authorization_denied")
+
+
+    def test_get_execution_engine_is_cached_for_current_owner_auth(self):
+        old_engine = app_api._central_execution_engine
+        old_auth = app_api._central_execution_engine_auth
+        self.addCleanup(setattr, app_api, "_central_execution_engine", old_engine)
+        self.addCleanup(setattr, app_api, "_central_execution_engine_auth", old_auth)
+        app_api._central_execution_engine = None
+        app_api._central_execution_engine_auth = None
+        central_auth = object()
+        engine = object()
+        with patch.object(app_api, "get_central_authorization", return_value=central_auth), \\
+             patch.object(app_api, "CentralExecutionEngine", return_value=engine) as factory:
+            self.assertIs(app_api.get_execution_engine(), engine)
+            self.assertIs(app_api.get_execution_engine(), engine)
+        factory.assert_called_once_with(
+            authorization_service=central_auth,
+            adapters={"app_connector": app_api._execute_app_connector},
+        )
+
+    def test_connector_adapter_routes_to_registered_runtime_and_preserves_verification(self):
+        with patch.object(
+            app_api.request_orchestrator,
+            "execute_app_capability",
+            return_value={
+                "status": "completed",
+                "message": "Connector operation verified.",
+                "verification": "verified",
+            },
+        ) as execute:
+            outcome = app_api._execute_app_connector(
+                descriptor={
+                    "app_id": "demo",
+                    "capability_id": "app.demo.demo.read",
+                },
+                arguments={"query": "status"},
+                owner_id="test-owner",
+            )
+        self.assertEqual(outcome["status"], "completed")
+        self.assertEqual(outcome["data"]["verification"], "verified")
+        execute.assert_called_once_with(
+            "demo", "demo.read", {"query": "status"},
+            actor="test-owner", owner_approved=True,
+        )
 
 if __name__ == "__main__":
     unittest.main()
