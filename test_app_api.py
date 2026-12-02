@@ -191,6 +191,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         }, token="valid")
         self.assertEqual(status, 200)
         self.assertEqual(result["status"], "executed_unverified")
+        self.assertFalse(result["success"])
         self.assertEqual(self.service.executed, ["safe test"])
 
     def execute_with_approval(self, action):
