@@ -85,6 +85,7 @@ def build_authorized_action_service(
     owner_auth=None,
     audit_path: str = "data/action_audit.jsonl",
     approval_ttl_seconds: int = 120,
+    approval_store=None,
 ):
     """Build the action service under Neha's fixed backend identity.
 
@@ -113,7 +114,7 @@ def build_authorized_action_service(
         permission_checker=policy.allows,
         audit_sink=audit_sink,
     )
-    approval_store = ApprovalStore(ttl_seconds=approval_ttl_seconds)
+    approval_store = approval_store or ApprovalStore(ttl_seconds=approval_ttl_seconds)
     return AuthorizedActionService(
         bridge,
         owner_authorizer=owner_authorizer,

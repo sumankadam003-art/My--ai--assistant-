@@ -9,6 +9,11 @@ from unittest.mock import patch
 import app_api
 
 
+class FakeCentralAuthorization:
+    def authorize_request(self, token, capability_id):
+        return {"owner_id": "test-owner", "descriptor": {"capability_id": capability_id}}
+
+
 class FakeActionService:
     def __init__(self):
         self.executed = []
@@ -61,6 +66,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.service = FakeActionService()
         app_api._pending_chat_plans.clear()
         class FakeAuth:
+            owner_id = "test-owner"
             def verify_session(self, token):
                 return {"id": "test-owner"} if token == "valid" else None
             def logout(self, token):
@@ -78,6 +84,12 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.service_patch = patch.object(app_api, "get_action_service", lambda: self.service)
         self.service_patch.start()
         self.addCleanup(self.service_patch.stop)
+        self.central_patch = patch.object(
+            app_api, "get_central_authorization",
+            lambda: FakeCentralAuthorization(),
+        )
+        self.central_patch.start()
+        self.addCleanup(self.central_patch.stop)
 
     def tearDown(self):
         self.server.shutdown()
