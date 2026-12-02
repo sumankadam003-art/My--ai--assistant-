@@ -13,6 +13,12 @@ from voice import listen, speak
 from memory_brain import suggest_memories
 from memory import MemoryStoreError, load_memories, save_memory, delete_memory
 from chat_history import load_history, save_history
+from action_service_factory import build_authorized_action_service
+from action_authorization import ApprovalStore
+from capability_registry import DEFAULT_CAPABILITY_REGISTRY
+from control_plane.authorization import CentralAuthorizationService
+from control_plane.capabilities import UnifiedCapabilityRegistry
+from control_plane.execution import CentralExecutionEngine
 
 class BrainManager:
     def __init__(self):
@@ -41,12 +47,93 @@ def approve_action(description):
 
 
 
-def execute_plugin(plugin_manager, name, description):
+def _execute_cli_builtin(action_service, *, descriptor, arguments, owner_id):
+    """Termux adapter called only after central authorization consumes approval."""
+    action = descriptor.get("legacy_action")
+    if not isinstance(action, str) or not action:
+        return {
+            "status": "failed",
+            "message": "Built-in capability metadata is invalid.",
+            "data": {"verification": "not_performed"},
+        }
+    try:
+        action_service._find_action(action)
+        clean_arguments = action_service._validate_arguments(action, arguments)
+        result = action_service._bridge.execute(
+            action, arguments=clean_arguments, actor=owner_id, approved=True,
+        )
+        payload = result.to_dict() if hasattr(result, "to_dict") else result
+        if not isinstance(payload, dict):
+            raise ValueError("Action engine returned an invalid result.")
+    except Exception:
+        return {
+            "status": "failed",
+            "message": "Termux action failed safely.",
+            "data": {"action": action, "verification": "not_performed"},
+        }
+    status = "unverified" if payload.get("status") == "executed_unverified" else "failed"
+    return {
+        "status": status,
+        "message": payload.get("message") if isinstance(payload.get("message"), str) else "Termux action failed safely.",
+        "data": {
+            "action": action,
+            "verification": payload.get("verification", "not_performed"),
+            "legacy_status": payload.get("status"),
+        },
+    }
+
+
+def build_cli_control_plane(auth, action_manager):
+    """Construct the same central authorization and execution path used by the API."""
+    approval_store = ApprovalStore(ttl_seconds=120)
+    action_service = build_authorized_action_service(
+        action_manager, owner_auth=auth, approval_store=approval_store,
+    )
+    capability_registry = UnifiedCapabilityRegistry(
+        builtin_registry=DEFAULT_CAPABILITY_REGISTRY,
+    )
+    allowed_permissions = {
+        item.strip() for item in os.environ.get("NEHA_ACTION_PERMISSIONS", "").split(",")
+        if item.strip()
+    }
+    central_authorization = CentralAuthorizationService(
+        owner_id=auth.owner_id,
+        session_verifier=auth.verify_session,
+        capability_registry=capability_registry,
+        permission_checker=lambda actor, permission: (
+            actor == auth.owner_id and permission in allowed_permissions
+        ),
+        approval_store=approval_store,
+    )
+    execution_engine = CentralExecutionEngine(
+        authorization_service=central_authorization,
+        adapters={
+            "python": lambda **kwargs: _execute_cli_builtin(action_service, **kwargs),
+        },
+    )
+    return action_service, central_authorization, execution_engine
+
+
+def execute_plugin(action_service, central_authorization, execution_engine, token, name, description):
     if not approve_action(description):
         print("Neha: Okay, sir. Cancelled.")
         return
-    result = plugin_manager.execute(name, approved=True)
-    print("Neha:", result["message"])
+    try:
+        action_service._find_action(name)
+        arguments = action_service._validate_arguments(name, {})
+        capability = DEFAULT_CAPABILITY_REGISTRY.get_by_legacy_action(name)
+        approval = central_authorization.request_approval(
+            token, capability.tool_id, arguments, owner_confirmed=True,
+        )
+        outcome = execution_engine.execute(
+            token, capability.tool_id, arguments,
+            target="python", approval_token=approval["approval_token"],
+        )
+        print("Neha:", outcome.message)
+        if outcome.status != "unverified":
+            print("Neha: Action status:", outcome.status)
+    except Exception:
+        print("Neha: The action was denied or failed safely.")
 
 
 def _termux_login():
@@ -105,6 +192,9 @@ def main():
             permission, True,
             "device" if permission.startswith("device.") else "apps"
         )
+    action_service, central_authorization, execution_engine = build_cli_control_plane(
+        auth, action_manager,
+    )
     print("My AI Assistant — Multi-Brain Core")
     print("Type 'exit' to quit.")
     history = load_history()
@@ -215,7 +305,7 @@ def main():
         if any(word in natural for word in (
             "battery", "how much charge", "power level"
         )):
-            execute_plugin(action_manager, "battery", "check your battery level")
+            execute_plugin(action_service, central_authorization, execution_engine, session_token, "battery", "check your battery level")
             continue
 
         if natural.startswith(("open ", "launch ", "start ")):
@@ -225,14 +315,14 @@ def main():
                     app = app[:-len(suffix)].strip()
             name = "camera" if app == "camera" else "open " + app
             if action_manager.get_action(name):
-                execute_plugin(action_manager, name, natural)
+                execute_plugin(action_service, central_authorization, execution_engine, session_token, name, natural)
             else:
                 print("Neha: That app isn't registered yet.")
             continue
 
         if prompt.lower() in ("/battery", "/toast", "/speak"):
             action = prompt.lower().replace("/", "")
-            execute_plugin(action_manager, action, action)
+            execute_plugin(action_service, central_authorization, execution_engine, session_token, action, action)
             continue
 
         action_verbs = (
@@ -279,7 +369,7 @@ def main():
 
             command, description = action_commands[action]
             name = "camera" if action == "camera" else action
-            execute_plugin(action_manager, name, description)
+            execute_plugin(action_service, central_authorization, execution_engine, session_token, name, description)
             continue
 
         if prompt:
