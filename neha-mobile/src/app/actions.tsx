@@ -125,7 +125,7 @@ export default function ActionsScreen() {
         return;
       }
       if (execution.status === 'handoff_required' && data.operation === 'compose_sms') {
-        const expectedRecipient = (actionArguments.recipient || '').replace(/[\\s()\\-]/g, '');
+        const expectedRecipient = (actionArguments.recipient || '').replace(/[\s()-]/g, '');
         if (data.recipient !== expectedRecipient || data.message !== actionArguments.message) {
           throw new Error('SMS handoff did not match the exact approved recipient and message.');
         }

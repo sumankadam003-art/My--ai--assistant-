@@ -22,7 +22,6 @@ class FakeConnector:
                 "Read demo state",
                 required_permissions=("demo.read",),
                 requires_approval=False,
-                input_schema={"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"], "additionalProperties": False},
             ),
             AppCapability(
                 "demo.change",
@@ -61,7 +60,6 @@ class AppConnectorFrameworkTests(unittest.TestCase):
         apps = self.registry.list_apps()
         self.assertEqual(len(apps), 1)
         self.assertEqual(apps[0]["app_id"], "demo")
-        self.assertEqual(apps[0]["capabilities"][0]["input_schema"]["required"], ["key"])
         self.assertEqual(
             [item["capability_id"] for item in apps[0]["capabilities"]],
             ["demo.read", "demo.change"],
@@ -80,11 +78,6 @@ class AppConnectorFrameworkTests(unittest.TestCase):
         self.assertEqual(result.verification, "verified")
         self.assertEqual(self.connector.calls, [("demo.read", {"key": "value"})])
 
-    def test_declared_input_schema_is_enforced_by_connector_registry(self):
-        self.registry.connect("demo")
-        result = self.registry.execute("demo", "demo.read", {"unexpected": "value"})
-        self.assertEqual(result.status, "invalid_arguments")
-        self.assertEqual(self.connector.calls, [])
     def test_permission_is_fail_closed(self):
         self.registry.connect("demo")
         result = self.registry.execute("demo", "demo.change", approved=True)

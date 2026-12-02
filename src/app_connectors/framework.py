@@ -4,7 +4,6 @@ Connectors are trusted, explicitly registered adapters. This module does not
 load arbitrary Python files, discover apps by scraping, or bypass app security.
 A connector must report verification separately from whether an action ran.
 """
-from copy import deepcopy
 from dataclasses import dataclass
 from threading import RLock
 from typing import Any, Mapping, Optional, Protocol, Sequence
@@ -18,7 +17,6 @@ class AppCapability:
     description: str
     required_permissions: tuple = ()
     requires_approval: bool = True
-    input_schema: Optional[Mapping[str, Any]] = None
 
     def __post_init__(self):
         if not isinstance(self.capability_id, str) or not self.capability_id.strip():
@@ -33,10 +31,6 @@ class AppCapability:
         object.__setattr__(self, "required_permissions", permissions)
         if not isinstance(self.requires_approval, bool):
             raise TypeError("requires_approval must be boolean.")
-        if self.input_schema is not None:
-            if not isinstance(self.input_schema, Mapping) or self.input_schema.get("type") != "object":
-                raise TypeError("input_schema must be an object schema.")
-            object.__setattr__(self, "input_schema", deepcopy(dict(self.input_schema)))
 
 
 @dataclass(frozen=True)
@@ -105,36 +99,6 @@ class ConnectorResult:
         }
 
 
-def _validate_connector_arguments(schema, arguments):
-    if not isinstance(schema, Mapping) or schema.get("type") != "object":
-        return False
-    properties = schema.get("properties", {})
-    required = schema.get("required", [])
-    if not isinstance(properties, Mapping) or not isinstance(required, list):
-        return False
-    if schema.get("additionalProperties") is False and set(arguments) - set(properties):
-        return False
-    if any(key not in arguments for key in required):
-        return False
-    for key, value in arguments.items():
-        definition = properties.get(key)
-        if definition is None:
-            continue
-        if not isinstance(definition, Mapping):
-            return False
-        expected = definition.get("type")
-        if expected == "string":
-            if not isinstance(value, str):
-                return False
-            if len(value) < definition.get("minLength", 0) or len(value) > definition.get("maxLength", 1000000):
-                return False
-        elif expected == "boolean" and not isinstance(value, bool):
-            return False
-        elif expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
-            return False
-    return True
-
-
 class AppConnectorRegistry:
     """Explicit connector registry with permission and approval gates.
 
@@ -199,7 +163,6 @@ class AppConnectorRegistry:
                         "description": cap.description,
                         "required_permissions": list(cap.required_permissions),
                         "requires_approval": cap.requires_approval,
-                        "input_schema": deepcopy(cap.input_schema),
                     }
                     for cap in self._capabilities[app_id].values()
                 ],
@@ -277,8 +240,6 @@ class AppConnectorRegistry:
 
         if capability.requires_approval and approved is not True:
             return ConnectorResult(False, "approval_required", "Owner approval is required.", app, capability_key)
-        if capability.input_schema is not None and not _validate_connector_arguments(capability.input_schema, args):
-            return ConnectorResult(False, "invalid_arguments", "Arguments do not match the connector input schema.", app, capability_key)
 
         try:
             result = connector.execute(capability_key, args)
