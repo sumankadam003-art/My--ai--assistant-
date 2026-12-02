@@ -28,9 +28,10 @@ class RequestOrchestrator:
         # vision providers are injected by trusted application startup code.
         self.connector_runtime = connector_runtime or AppConnectorRuntime()
         self.screen_runtime = screen_runtime or ScreenUnderstandingRuntime()
-        self.reasoning_engine = CentralReasoningEngine(
-            gateway=self.gateway, action_brain=self.action_brain,
-        )
+        # Construct the reasoning layer only when chat routing is requested.
+        # This keeps connector-only use cases and lightweight integrations
+        # from requiring chat-capable gateway/planner objects at initialization.
+        self.reasoning_engine = None
 
     def list_connected_apps(self):
         return self.connector_runtime.apps()
@@ -69,6 +70,10 @@ class RequestOrchestrator:
 
     def handle(self, message, history=None, user_id=None):
         """Preserve the API contract while routing through the central planner."""
+        if self.reasoning_engine is None:
+            self.reasoning_engine = CentralReasoningEngine(
+                gateway=self.gateway, action_brain=self.action_brain,
+            )
         result = self.reasoning_engine.reason(
             message, history=history, user_id=user_id,
         )
