@@ -129,9 +129,12 @@ def execute_plugin(action_service, central_authorization, execution_engine, toke
             token, capability.tool_id, arguments,
             target="python", approval_token=approval["approval_token"],
         )
-        print("Neha:", outcome.message)
-        if outcome.status != "unverified":
+        if outcome.status == "unverified":
+            print("Neha: Attempted; completion was not independently verified.")
+            print("Neha:", outcome.message)
+        else:
             print("Neha: Action status:", outcome.status)
+            print("Neha:", outcome.message)
     except Exception:
         print("Neha: The action was denied or failed safely.")
 
