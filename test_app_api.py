@@ -327,5 +327,85 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 401)
 
 
+
+    def test_connector_execute_uses_central_engine_and_returns_verification(self):
+        class Outcome:
+            status = "unverified"
+            message = "Connector action was attempted but not independently verified."
+            def to_dict(self):
+                return {
+                    "status": self.status,
+                    "message": self.message,
+                    "target": "app_connector",
+                    "capability_id": "app.demo.demo.read",
+                    "owner_id": "test-owner",
+                    "data": {"verification": "not_performed"},
+                }
+
+        class FakeExecutionEngine:
+            def __init__(self):
+                self.calls = []
+            def execute(self, *args, **kwargs):
+                self.calls.append((args, kwargs))
+                return Outcome()
+
+        engine = FakeExecutionEngine()
+        with patch.object(app_api, "get_execution_engine", return_value=engine):
+            status, result = self.request("POST", "/connectors/execute", {
+                "app_id": "demo",
+                "capability_id": "demo.read",
+                "arguments": {"query": "status"},
+                "approval_token": "one-time-receipt",
+            }, token="valid")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "unverified")
+        self.assertEqual(result["verification"], "not_performed")
+        self.assertEqual(len(engine.calls), 1)
+        args, kwargs = engine.calls[0]
+        self.assertEqual(args, ("valid", "app.demo.demo.read", {"query": "status"}))
+        self.assertEqual(kwargs, {
+            "target": "app_connector",
+            "approval_token": "one-time-receipt",
+        })
+
+    def test_connector_execute_rejects_malformed_arguments_before_engine(self):
+        engine = unittest.mock.Mock()
+        with patch.object(app_api, "get_execution_engine", return_value=engine):
+            status, result = self.request("POST", "/connectors/execute", {
+                "app_id": "demo",
+                "capability_id": "demo.read",
+                "arguments": ["not", "an", "object"],
+            }, token="valid")
+        self.assertEqual(status, 400)
+        engine.execute.assert_not_called()
+
+    def test_connector_execute_reports_central_authorization_denial(self):
+        class DeniedOutcome:
+            status = "authorization_denied"
+            message = "Owner authorization or approval failed."
+            def to_dict(self):
+                return {
+                    "status": self.status,
+                    "message": self.message,
+                    "target": "app_connector",
+                    "capability_id": "app.demo.demo.change",
+                    "owner_id": "unknown",
+                    "data": {"verification": "not_performed"},
+                }
+
+        engine = unittest.mock.Mock()
+        engine.execute.return_value = DeniedOutcome()
+        with patch.object(app_api, "get_execution_engine", return_value=engine):
+            status, result = self.request("POST", "/connectors/execute", {
+                "app_id": "demo",
+                "capability_id": "demo.change",
+                "arguments": {"enabled": True},
+                "approval_token": "invalid-receipt",
+            }, token="valid")
+        self.assertEqual(status, 403)
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status"], "authorization_denied")
+
 if __name__ == "__main__":
     unittest.main()
