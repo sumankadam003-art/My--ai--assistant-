@@ -395,7 +395,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
                     "data": {"verification": "not_performed"},
                 }
 
-        engine = unittest.mock.Mock()
+        engine = Mock()
         engine.execute.return_value = DeniedOutcome()
         with patch.object(app_api, "get_execution_engine", return_value=engine):
             status, result = self.request("POST", "/connectors/execute", {
@@ -418,8 +418,10 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         app_api._central_execution_engine_auth = None
         central_auth = object()
         engine = object()
-        with patch.object(app_api, "get_central_authorization", return_value=central_auth), \\
-             patch.object(app_api, "CentralExecutionEngine", return_value=engine) as factory:
+        with (
+            patch.object(app_api, "get_central_authorization", return_value=central_auth),
+            patch.object(app_api, "CentralExecutionEngine", return_value=engine) as factory,
+        ):
             self.assertIs(app_api.get_execution_engine(), engine)
             self.assertIs(app_api.get_execution_engine(), engine)
         factory.assert_called_once_with(
