@@ -19,6 +19,7 @@ try:
     from .authorized_action_service import AuthorizationError
     from .action_authorization import ApprovalStore
     from .control_plane.authorization import CentralAuthorizationService, CapabilityAuthorizationError
+    from .control_plane.execution import CentralExecutionEngine
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 except ImportError:
@@ -32,6 +33,7 @@ except ImportError:
     from authorized_action_service import AuthorizationError
     from action_authorization import ApprovalStore
     from control_plane.authorization import CentralAuthorizationService, CapabilityAuthorizationError
+    from control_plane.execution import CentralExecutionEngine
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 
@@ -89,6 +91,8 @@ _PENDING_CHAT_PLAN_TTL_SECONDS = 120
 _central_approvals = ApprovalStore(ttl_seconds=120)
 _central_authorization = None
 _central_authorization_auth = None
+_central_execution_engine = None
+_central_execution_engine_auth = None
 
 
 def get_central_authorization():
@@ -103,6 +107,67 @@ def get_central_authorization():
         )
         _central_authorization_auth = owner_auth
     return _central_authorization
+
+
+def _execute_app_connector(*, descriptor, arguments, owner_id):
+    """Execute a registered connector only after central authorization consumed its receipt."""
+    app_id = descriptor.get("app_id")
+    canonical_id = descriptor.get("capability_id")
+    prefix = "app." + app_id + "." if isinstance(app_id, str) else ""
+    if not prefix or not isinstance(canonical_id, str) or not canonical_id.startswith(prefix):
+        return {
+            "status": "failed",
+            "message": "Connector capability metadata is invalid.",
+            "data": {"verification": "not_performed"},
+        }
+
+    local_capability_id = canonical_id[len(prefix):]
+    result = request_orchestrator.execute_app_capability(
+        app_id,
+        local_capability_id,
+        arguments,
+        actor=owner_id,
+        owner_approved=True,
+    )
+    if not isinstance(result, dict):
+        return {
+            "status": "failed",
+            "message": "Connector returned an invalid result.",
+            "data": {"verification": "not_performed"},
+        }
+
+    connector_status = result.get("status")
+    verification = result.get("verification", "not_performed")
+    if connector_status == "completed" and verification == "verified":
+        status = "completed"
+    elif connector_status == "unverified":
+        status = "unverified"
+    elif connector_status in {"not_found", "unsupported"}:
+        status = "unsupported"
+    else:
+        status = "failed"
+    return {
+        "status": status,
+        "message": result.get("message") if isinstance(result.get("message"), str) else "Connector execution failed safely.",
+        "data": {
+            "verification": verification,
+            "connector_status": connector_status,
+            "app_id": app_id,
+            "capability_id": local_capability_id,
+        },
+    }
+
+
+def get_execution_engine():
+    """Return the single central execution engine bound to the current owner session authority."""
+    global _central_execution_engine, _central_execution_engine_auth
+    if _central_execution_engine is None or _central_execution_engine_auth is not owner_auth:
+        _central_execution_engine = CentralExecutionEngine(
+            authorization_service=get_central_authorization(),
+            adapters={"app_connector": _execute_app_connector},
+        )
+        _central_execution_engine_auth = owner_auth
+    return _central_execution_engine
 
 
 def _builtin_capability_id(action):
