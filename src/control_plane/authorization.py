@@ -103,8 +103,8 @@ class CentralAuthorizationService:
         if not isinstance(arguments, Mapping):
             raise ValueError("Capability arguments must be an object.")
         descriptor = self._capability(capability_id)
-        self._validate_arguments(capability_id, descriptor, arguments)
         owner = self._owner_and_policy(access_token, descriptor)
+        self._validate_arguments(capability_id, descriptor, arguments)
         if not self._requires_approval(descriptor):
             raise CapabilityAuthorizationError("This capability does not require an approval receipt.")
         receipt = self.approvals.issue(capability_id, dict(arguments), owner["id"])
@@ -119,8 +119,8 @@ class CentralAuthorizationService:
         if not isinstance(arguments, Mapping):
             raise ValueError("Capability arguments must be an object.")
         descriptor = self._capability(capability_id)
-        self._validate_arguments(capability_id, descriptor, arguments)
         owner = self._owner_and_policy(access_token, descriptor)
+        self._validate_arguments(capability_id, descriptor, arguments)
         if self._requires_approval(descriptor) and not self.approvals.consume(
             approval_token, capability_id, dict(arguments), owner["id"]
         ):
