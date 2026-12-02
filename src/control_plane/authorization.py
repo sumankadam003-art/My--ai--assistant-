@@ -46,6 +46,28 @@ class CentralAuthorizationService:
             )
         return descriptor
 
+    def _validate_arguments(self, capability_id, descriptor, arguments):
+        """Validate against trusted registry metadata before issuing or consuming approval."""
+        if not isinstance(arguments, Mapping):
+            raise ValueError("Capability arguments must be an object.")
+        source = descriptor.get("source")
+        if source == "builtin":
+            validator = getattr(self.capability_registry, "validate_builtin_arguments", None)
+            if not callable(validator):
+                raise CapabilityAuthorizationError("Built-in argument validation is unavailable.")
+            validator(capability_id, arguments)
+            return
+        if source == "app_connector":
+            # The shared validator is independent of authorization and is also
+            # called again by the execution engine immediately before dispatch.
+            try:
+                from .execution import _validate_json_schema
+            except ImportError:
+                from control_plane.execution import _validate_json_schema
+            _validate_json_schema(descriptor.get("input_schema"), arguments)
+            return
+        raise CapabilityAuthorizationError("Capability source is not trusted.")
+
     @staticmethod
     def _requires_approval(descriptor):
         # Unknown risk is treated conservatively; it never silently becomes
@@ -81,6 +103,7 @@ class CentralAuthorizationService:
         if not isinstance(arguments, Mapping):
             raise ValueError("Capability arguments must be an object.")
         descriptor = self._capability(capability_id)
+        self._validate_arguments(capability_id, descriptor, arguments)
         owner = self._owner_and_policy(access_token, descriptor)
         if not self._requires_approval(descriptor):
             raise CapabilityAuthorizationError("This capability does not require an approval receipt.")
@@ -96,6 +119,7 @@ class CentralAuthorizationService:
         if not isinstance(arguments, Mapping):
             raise ValueError("Capability arguments must be an object.")
         descriptor = self._capability(capability_id)
+        self._validate_arguments(capability_id, descriptor, arguments)
         owner = self._owner_and_policy(access_token, descriptor)
         if self._requires_approval(descriptor) and not self.approvals.consume(
             approval_token, capability_id, dict(arguments), owner["id"]
