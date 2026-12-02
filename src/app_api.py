@@ -158,13 +158,112 @@ def _execute_app_connector(*, descriptor, arguments, owner_id):
     }
 
 
+def _execute_builtin_action(*, descriptor, arguments, owner_id):
+    """Run a built-in only after the central engine has consumed its receipt."""
+    action = descriptor.get("legacy_action")
+    if not isinstance(action, str) or not action:
+        return {
+            "status": "failed",
+            "message": "Built-in capability metadata is invalid.",
+            "data": {"verification": "not_performed"},
+        }
+    try:
+        service = get_action_service()
+        service._find_action(action)
+        clean_arguments = service._validate_arguments(action, arguments)
+        result = service._bridge.execute(
+            action, arguments=clean_arguments, actor=owner_id, approved=True,
+        )
+        payload = result.to_dict() if hasattr(result, "to_dict") else result
+        if not isinstance(payload, dict):
+            raise ValueError("Action engine returned an invalid result.")
+    except Exception:
+        return {
+            "status": "failed",
+            "message": "Built-in action failed safely.",
+            "data": {"action": action, "verification": "not_performed"},
+        }
+
+    raw_status = payload.get("status")
+    status = "unverified" if raw_status == "executed_unverified" else "failed"
+    data = {
+        "action": action,
+        "verification": payload.get("verification", "not_performed"),
+        "request_id": payload.get("request_id"),
+    }
+    if status == "unverified" and action in MOBILE_ACTION_URLS:
+        data["launch_url"] = MOBILE_ACTION_URLS[action]
+    if status == "unverified" and action == "send_sms":
+        data["sms_payload"] = clean_arguments
+    return {
+        "status": status,
+        "message": payload.get("message") if isinstance(payload.get("message"), str) else "Action execution failed safely.",
+        "data": data,
+    }
+
+
+def _request_builtin_approval(token, action, arguments):
+    """Validate legacy action details, then issue a canonical one-time receipt."""
+    service = get_action_service()
+    service._find_action(action)
+    service._validate_arguments(action, arguments)
+    capability_id = _builtin_capability_id(action)
+    approval = get_central_authorization().request_approval(
+        token, capability_id, arguments, owner_confirmed=True,
+    )
+    return {
+        "success": True,
+        "approval_token": approval["approval_token"],
+        "expires_in_seconds": approval["expires_in_seconds"],
+        "action": action,
+        "capability_id": capability_id,
+    }
+
+
+def _execute_builtin_action_request(token, action, arguments, approval_token):
+    """Execute a built-in through the same central authorization/dispatch path."""
+    service = get_action_service()
+    service._find_action(action)
+    service._validate_arguments(action, arguments)
+    capability_id = _builtin_capability_id(action)
+    outcome = get_execution_engine().execute(
+        token, capability_id, arguments,
+        target="android", approval_token=approval_token,
+    )
+    result = outcome.to_dict()
+    data = result.get("data", {})
+    if outcome.status == "unverified":
+        response = {
+            "success": True,
+            "status": "executed_unverified",
+            "action": data.get("action", action),
+            "message": outcome.message,
+            "verification": data.get("verification", "not_performed"),
+        }
+        if data.get("launch_url"):
+            response["launch_url"] = data["launch_url"]
+        if data.get("sms_payload"):
+            response["sms_payload"] = data["sms_payload"]
+        return response
+    return {
+        "success": False,
+        "status": outcome.status,
+        "action": action,
+        "message": outcome.message,
+    }
+
+
 def get_execution_engine():
     """Return the single central execution engine bound to the current owner session authority."""
     global _central_execution_engine, _central_execution_engine_auth
     if _central_execution_engine is None or _central_execution_engine_auth is not owner_auth:
         _central_execution_engine = CentralExecutionEngine(
             authorization_service=get_central_authorization(),
-            adapters={"app_connector": _execute_app_connector},
+            adapters={
+                "app_connector": _execute_app_connector,
+                "android": _execute_builtin_action,
+                "python": _execute_builtin_action,
+            },
         )
         _central_execution_engine_auth = owner_auth
     return _central_execution_engine
@@ -470,11 +569,13 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 results = []
                 for step in steps:
                     try:
-                        get_central_authorization().authorize_request(
-                            token, _builtin_capability_id(step["action"])
+                        approval = _request_builtin_approval(
+                            token, step["action"], step["arguments"],
                         )
-                        approval = service.request_approval(token, step["action"], step["arguments"])
-                        result = service.execute(token, step["action"], step["arguments"], approval["approval_token"])
+                        result = _execute_builtin_action_request(
+                            token, step["action"], step["arguments"],
+                            approval["approval_token"],
+                        )
                         if not isinstance(result, dict):
                             result = {"status": "execution_failed", "message": "Action returned an invalid result"}
                     except AuthorizationError:
@@ -564,32 +665,11 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     if payload.get("owner_confirmed") is not True:
                         self.send_json(403, {"success": False, "error": "Explicit confirmation is required"})
                         return
-                    get_central_authorization().authorize_request(
-                        token, _builtin_capability_id(action)
-                    )
-                    self.send_json(200, service.request_approval(token, action, arguments))
+                    self.send_json(200, _request_builtin_approval(token, action, arguments))
                     return
-                sms_payload = (
-                    service._validate_arguments("send_sms", arguments)
-                    if action == "send_sms" else None
+                result = _execute_builtin_action_request(
+                    token, action, arguments, payload.get("approval_token"),
                 )
-                get_central_authorization().authorize_request(
-                    token, _builtin_capability_id(action)
-                )
-                result = service.execute(token, action, arguments, payload.get("approval_token"))
-                if (
-                    isinstance(result, dict)
-                    and result.get("status") == "executed_unverified"
-                    and result.get("action") in MOBILE_ACTION_URLS
-                ):
-                    result["launch_url"] = MOBILE_ACTION_URLS[result["action"]]
-                if (
-                    isinstance(result, dict)
-                    and result.get("status") == "executed_unverified"
-                    and result.get("action") == "send_sms"
-                    and sms_payload is not None
-                ):
-                    result["sms_payload"] = sms_payload
                 self.send_json(200, result)
             except AuthorizationError:
                 self.send_json(401, {"success": False, "error": "Login required"})
