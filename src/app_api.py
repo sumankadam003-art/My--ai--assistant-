@@ -434,8 +434,11 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"success": False, "error": str(exc)})
                 return
             result = outcome.to_dict()
-            success = outcome.status in {"completed", "unverified"}
-            status_code = 200 if success else (403 if outcome.status == "authorization_denied" else 409)
+            # An attempted but unverified connector action is not reported as success.
+            success = outcome.status == "completed"
+            status_code = 200 if outcome.status in {"completed", "unverified"} else (
+                403 if outcome.status == "authorization_denied" else 409
+            )
             self.send_json(status_code, {
                 "success": success,
                 "status": outcome.status,
