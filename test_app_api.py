@@ -224,11 +224,13 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertEqual(result["status"], "execution_failed")
         self.assertNotIn("launch_url", result)
 
-    def test_invalid_action_does_not_return_launch_url(self):
-        status, result = self.execute_with_approval("open nonexistent")
-        self.assertEqual(status, 200)
-        self.assertEqual(result["status"], "action_unavailable")
-        self.assertNotIn("launch_url", result)
+    def test_unregistered_action_cannot_receive_an_approval(self):
+        status, result = self.request("POST", "/actions/approve", {
+            "action": "open nonexistent", "arguments": {}, "owner_confirmed": True,
+        }, token="valid")
+        self.assertEqual(status, 400)
+        self.assertFalse(result["success"])
+        self.assertEqual(self.service.executed, [])
 
     def test_chat_action_plan_requires_owner_confirmation_then_executes(self):
         planned = {
