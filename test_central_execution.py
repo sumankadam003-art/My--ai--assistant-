@@ -85,6 +85,54 @@ class CentralExecutionEngineTests(unittest.TestCase):
         self.assertEqual(result.status, "unsupported")
         self.assertEqual(self.calls, [])
 
+    def test_connector_schema_validates_arguments_before_adapter(self):
+        self.auth.descriptor = {
+            "capability_id": "app.demo.change",
+            "source": "app_connector",
+            "input_schema": {
+                "type": "object",
+                "properties": {"item_id": {"type": "string", "minLength": 1}},
+                "required": ["item_id"],
+                "additionalProperties": False,
+            },
+        }
+        result = self.engine.execute(
+            "session", "app.demo.change", {"item_id": "shield_8h"},
+            target="app_connector", approval_token="receipt",
+        )
+        self.assertEqual(result.status, "completed")
+
+    def test_connector_schema_rejects_missing_and_extra_arguments(self):
+        self.auth.descriptor = {
+            "capability_id": "app.demo.change",
+            "source": "app_connector",
+            "input_schema": {
+                "type": "object",
+                "properties": {"item_id": {"type": "string", "minLength": 1}},
+                "required": ["item_id"],
+                "additionalProperties": False,
+            },
+        }
+        for arguments in ({}, {"item_id": "shield", "unexpected": True}, {"item_id": ""}):
+            result = self.engine.execute(
+                "session", "app.demo.change", arguments,
+                target="app_connector", approval_token="receipt",
+            )
+            self.assertEqual(result.status, "failed")
+        self.assertEqual(self.calls, [])
+
+    def test_connector_without_schema_fails_closed(self):
+        self.auth.descriptor = {
+            "capability_id": "app.demo.change",
+            "source": "app_connector",
+        }
+        result = self.engine.execute(
+            "session", "app.demo.change", {},
+            target="app_connector", approval_token="receipt",
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(self.calls, [])
+
     def test_builtin_capability_cannot_use_connector_adapter(self):
         result = self.engine.execute(
             "session", "device.camera.open", {}, target="app_connector",
