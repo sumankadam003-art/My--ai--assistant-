@@ -54,60 +54,22 @@ export default function ActionsScreen() {
 
   async function approveAndRun(action: ActionItem, actionArguments: Record<string, string> = {}) {
     if (!API_URL) return;
-    const capabilityIds: Record<string, string> = {
-      'battery': 'device.battery',
-      'volume up': 'device.volume_up',
-      'volume down': 'device.volume_down',
-      'mute music': 'device.mute_music',
-      'camera': 'device.camera.open',
-      'open youtube': 'app.youtube.open',
-      'open google': 'app.google.open',
-      'open gmail': 'app.gmail.open',
-      'open maps': 'app.maps.open',
-      'open instagram': 'app.instagram.open',
-      'toast': 'device.toast',
-      'speak': 'device.speak',
-      'send_sms': 'messaging.sms.compose',
-    };
-    const capabilityId = capabilityIds[action.name];
-    if (!capabilityId) {
-      setMessage('This action is not mapped to a trusted central capability.');
-      return;
-    }
-    const target = action.name.startsWith('open ') || action.name === 'send_sms'
-      ? 'android' : 'python';
     setBusy(true);
     try {
       const token = await getAccessToken();
       if (!token) throw new Error('Login required. Refresh and sign in.');
-      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-      const approvalResponse = await fetch(`${API_URL}/execution/approve`, {
-        method: 'POST', headers,
-        body: JSON.stringify({
-          capability_id: capabilityId,
-          arguments: actionArguments,
-          owner_confirmed: true,
-        }),
+      const approvalResponse = await fetch(`${API_URL}/actions/approve`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: action.name, arguments: actionArguments, owner_confirmed: true }),
       });
       const approval = await approvalResponse.json();
-      if (!approvalResponse.ok || !approval.success || !approval.approval_token) {
-        throw new Error(approval.error || 'Central approval could not be issued.');
-      }
-      const executionResponse = await fetch(`${API_URL}/execution/execute`, {
-        method: 'POST', headers,
-        body: JSON.stringify({
-          capability_id: capabilityId,
-          arguments: actionArguments,
-          target,
-          approval_token: approval.approval_token,
-        }),
+      if (!approvalResponse.ok || !approval.success || !approval.approval_token) throw new Error(approval.error || 'Approval could not be issued.');
+      const executionResponse = await fetch(`${API_URL}/actions/execute`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: action.name, arguments: actionArguments, approval_token: approval.approval_token }),
       });
-      const payload = await executionResponse.json();
-      if (!executionResponse.ok || !payload.success || !payload.execution) {
-        throw new Error(payload.execution?.message || payload.error || 'Central execution failed.');
-      }
-      const execution = payload.execution;
-      const data = execution.data || {};
+      const result = await executionResponse.json();
+      if (!executionResponse.ok) throw new Error(result.error || 'Action request failed.');
       const approvedUrls: Record<string, string> = {
         'open youtube': 'https://www.youtube.com',
         'open google': 'https://www.google.com',
@@ -115,34 +77,43 @@ export default function ActionsScreen() {
         'open maps': 'https://maps.google.com',
         'open instagram': 'https://www.instagram.com',
       };
-      if (execution.status === 'handoff_required' && data.operation === 'open_url') {
-        const expectedUrl = approvedUrls[action.name];
-        if (!expectedUrl || data.url !== expectedUrl) {
-          throw new Error('Android handoff did not match the approved destination.');
-        }
+
+      const expectedUrl = approvedUrls[action.name];
+      if (
+        result.status === 'executed_unverified' &&
+        action.name === 'send_sms' &&
+        result.sms_payload &&
+        result.sms_payload.recipient === actionArguments.recipient.replaceAll(' ', '').replaceAll('-', '').replaceAll('(', '').replaceAll(')', '') &&
+        result.sms_payload.message === actionArguments.message
+      ) {
+        const available = await SMS.isAvailableAsync();
+        if (!available) throw new Error('No SMS app is available on this device.');
+        const smsResult = await SMS.sendSMSAsync(
+          [result.sms_payload.recipient],
+          result.sms_payload.message,
+        );
+        setMessage(smsResult.result === 'cancelled'
+          ? 'SMS composer was cancelled. No message was sent from this flow.'
+          : 'SMS composer opened. Review the recipient and message, then press Send. Android does not report delivery status to Neha.');
+        return;
+      }
+      if (
+        result.status === 'executed_unverified' &&
+        expectedUrl &&
+        result.launch_url === expectedUrl
+      ) {
         await Linking.openURL(expectedUrl);
         setMessage(`${action.description}: Opened ${expectedUrl}`);
         return;
       }
-      if (execution.status === 'handoff_required' && data.operation === 'compose_sms') {
-        const expectedRecipient = (actionArguments.recipient || '').replace(/[\s()-]/g, '');
-        if (data.recipient !== expectedRecipient || data.message !== actionArguments.message) {
-          throw new Error('SMS handoff did not match the exact approved recipient and message.');
-        }
-        const available = await SMS.isAvailableAsync();
-        if (!available) throw new Error('No SMS app is available on this device.');
-        const smsResult = await SMS.sendSMSAsync([data.recipient], data.message);
-        setMessage(smsResult.result === 'cancelled'
-          ? 'SMS composer was cancelled. No message was sent from this flow.'
-          : 'SMS composer opened. Review the recipient and message, then press Send. Delivery is not verified.');
-        return;
-      }
-      setMessage(`${action.description}: ${execution.message} (status: ${execution.status})`);
+
+      const detail = result.status === 'executed_unverified'
+        ? `${result.message} The handler returned; the physical result was not independently verified.`
+        : result.message || result.status || 'No result was returned.';
+      setMessage(`${action.description}: ${detail}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Action failed.');
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   }
 
   async function submitLogin() {

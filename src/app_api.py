@@ -361,22 +361,25 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 return
             canonical_id = "app." + app_id.strip().lower() + "." + capability_id.strip().lower()
             try:
-                authorization = get_central_authorization().authorize_execution(
-                    token, canonical_id, arguments, receipt,
+                outcome = get_execution_engine().execute(
+                    token, canonical_id, arguments,
+                    target="app_connector", approval_token=receipt,
                 )
-            except CapabilityAuthorizationError as exc:
-                self.send_json(403, {"success": False, "error": str(exc)})
-                return
-            except (AuthorizationError, ValueError) as exc:
+            except ValueError as exc:
                 self.send_json(400, {"success": False, "error": str(exc)})
                 return
-            capability = authorization["descriptor"]
-            result = request_orchestrator.execute_app_capability(
-                app_id, capability_id, arguments,
-                actor=authorization["owner_id"],
-                owner_approved=capability.get("requires_approval") is True,
-            )
-            self.send_json(200 if result.get("ok") else 409, {"success": bool(result.get("ok")), **result})
+            result = outcome.to_dict()
+            success = outcome.status in {"completed", "unverified"}
+            status_code = 200 if success else (403 if outcome.status == "authorization_denied" else 409)
+            self.send_json(status_code, {
+                "success": success,
+                "status": outcome.status,
+                "message": outcome.message,
+                "app_id": app_id,
+                "capability_id": capability_id,
+                "verification": result["data"].get("verification", "not_performed"),
+                "execution": result,
+            })
             return
 
         if self.path == "/chat/approve":
