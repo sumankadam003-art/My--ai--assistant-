@@ -11,6 +11,12 @@ from src.local_owner_auth import LocalOwnerAuth
 
 class AppAPISecurityTests(unittest.TestCase):
     def setUp(self):
+        # Each test gets an isolated process-wide challenge-rate-limit window.
+        # The production limiter remains shared; its cross-instance behavior is
+        # covered separately in test_local_owner_auth.py.
+        self.challenge_times_patch = patch("src.local_owner_auth._CHALLENGE_CREATION_TIMES", [])
+        self.challenge_times_patch.start()
+        self.addCleanup(self.challenge_times_patch.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.auth = LocalOwnerAuth(os.path.join(self.temp.name, "owner_auth.json"), session_ttl_seconds=None)
         self.auth.setup("owner-test", "a sufficiently long test password")
