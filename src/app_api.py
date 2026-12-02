@@ -190,6 +190,7 @@ def _execute_builtin_action(*, descriptor, arguments, owner_id):
         "action": action,
         "verification": payload.get("verification", "not_performed"),
         "request_id": payload.get("request_id"),
+        "legacy_status": payload.get("status"),
     }
     if status == "unverified" and action in MOBILE_ACTION_URLS:
         data["launch_url"] = MOBILE_ACTION_URLS[action]
@@ -253,7 +254,12 @@ def _execute_builtin_action_request(token, action, arguments, approval_token):
         return response
     return {
         "success": False,
-        "status": outcome.status,
+        "status": (
+            data.get("legacy_status")
+            if isinstance(data.get("legacy_status"), str)
+            and data.get("legacy_status") not in {"executed_unverified"}
+            else outcome.status
+        ),
         "action": action,
         "message": outcome.message,
     }
