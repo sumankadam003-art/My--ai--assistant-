@@ -13,11 +13,21 @@ class Registry:
                 "capability_id": "device.read",
                 "required_permissions": ["device.read"],
                 "requires_approval": False,
+                "risk": "low",
+            },
+            "app.unknown.write": {
+                "capability_id": "app.unknown.write",
+                "source": "app_connector",
+                "required_permissions": [],
+                "requires_approval": False,
+                "risk": "unknown",
+                "input_schema": None,
             },
             "files.delete": {
                 "capability_id": "files.delete",
                 "required_permissions": ["files.delete"],
                 "requires_approval": True,
+                "risk": "high",
             },
         }
 
@@ -92,6 +102,18 @@ class CentralAuthorizationTests(unittest.TestCase):
         self.allowed.remove("device.read")
         with self.assertRaises(CapabilityAuthorizationError):
             self.service.authorize_execution("valid", "device.read", {})
+
+    def test_connector_without_trusted_schema_is_not_approvable_or_executable(self):
+        with self.assertRaisesRegex(
+            CapabilityAuthorizationError, "no trusted input schema"
+        ):
+            self.service.request_approval(
+                "valid", "app.unknown.write", {}, owner_confirmed=True,
+            )
+        with self.assertRaisesRegex(
+            CapabilityAuthorizationError, "no trusted input schema"
+        ):
+            self.service.authorize_execution("valid", "app.unknown.write", {})
 
     def test_unknown_capability_and_non_json_arguments_fail_closed(self):
         with self.assertRaises(CapabilityAuthorizationError):

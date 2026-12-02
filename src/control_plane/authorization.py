@@ -33,9 +33,27 @@ class CentralAuthorizationService:
 
     def _capability(self, capability_id):
         try:
-            return self.capability_registry.get(capability_id)
+            descriptor = self.capability_registry.get(capability_id)
         except (KeyError, ValueError, TypeError) as exc:
             raise CapabilityAuthorizationError("Capability is not registered.") from exc
+        # Connector metadata without an application-owned input schema is
+        # discoverable but not safe to approve or execute.
+        if descriptor.get("source") == "app_connector" and not isinstance(
+            descriptor.get("input_schema"), Mapping
+        ):
+            raise CapabilityAuthorizationError(
+                "Connector capability has no trusted input schema and is not executable yet."
+            )
+        return descriptor
+
+    @staticmethod
+    def _requires_approval(descriptor):
+        # Unknown risk is treated conservatively; it never silently becomes
+        # an approval-free action.
+        return (
+            descriptor.get("requires_approval") is True
+            or descriptor.get("risk", "unknown") in {"unknown", "high", "critical"}
+        )
 
     def _owner_and_policy(self, access_token, descriptor):
         owner = self.owner_authorizer.authenticate_owner(access_token)
@@ -64,7 +82,7 @@ class CentralAuthorizationService:
             raise ValueError("Capability arguments must be an object.")
         descriptor = self._capability(capability_id)
         owner = self._owner_and_policy(access_token, descriptor)
-        if descriptor.get("requires_approval") is not True:
+        if not self._requires_approval(descriptor):
             raise CapabilityAuthorizationError("This capability does not require an approval receipt.")
         receipt = self.approvals.issue(capability_id, dict(arguments), owner["id"])
         return {
@@ -79,7 +97,7 @@ class CentralAuthorizationService:
             raise ValueError("Capability arguments must be an object.")
         descriptor = self._capability(capability_id)
         owner = self._owner_and_policy(access_token, descriptor)
-        if descriptor.get("requires_approval") is True and not self.approvals.consume(
+        if self._requires_approval(descriptor) and not self.approvals.consume(
             approval_token, capability_id, dict(arguments), owner["id"]
         ):
             raise CapabilityAuthorizationError("Approval is invalid, expired, or already used.")
