@@ -25,27 +25,8 @@ def ask_gemini(prompt, history=None):
     elif not isinstance(history, list):
         raise ValueError("History must be a list.")
 
-    safe_history = []
-    for item in history:
-        if not isinstance(item, dict):
-            continue
-        role = item.get("role")
-        content = item.get("content")
-        if role in ("user", "assistant") and isinstance(content, str) and content.strip():
-            safe_history.append({
-                "role": "user" if role == "user" else "model",
-                "parts": [{"text": content}]
-            })
-
-    safe_history = safe_history[-40:]
-    total_history_chars = 0
-    for item in safe_history:
-        content = item["parts"][0]["text"]
-        if len(content) > MAX_HISTORY_MESSAGE_CHARS:
-            raise ValueError("A history message exceeds the 10,000-character limit.")
-        total_history_chars += len(content)
-        if total_history_chars > MAX_HISTORY_TOTAL_CHARS:
-            raise ValueError("Conversation history exceeds the 100,000-character limit.")
+    # Deliberately discard caller-supplied history. External inference receives
+    # only the current prompt; saved memories and prior turns stay local.
 
     env = {}
     try:
@@ -72,13 +53,12 @@ def ask_gemini(prompt, history=None):
     if not key:
         raise RuntimeError("GEMINI_API_KEY is missing from .env")
 
-    contents = safe_history
-    contents.append({"role": "user", "parts": [{"text": prompt.strip()}]})
+    contents = [{"role": "user", "parts": [{"text": prompt.strip()}]}]
 
     data = {
         "systemInstruction": {
             "parts": [{
-                "text": "You are Neha, a friendly and trustworthy personal AI assistant. Be warm, respectful, emotionally supportive, clear, and concise. Keep a consistent identity across conversations. Never invent personal memories, places, events, conversations, or experiences. Never present guesses as facts. If you do not know something, say so honestly. Use saved personal context only when relevant."
+                "text": "You are Neha, a friendly and trustworthy personal AI assistant. Be warm, respectful, emotionally supportive, clear, and concise. Keep a consistent identity across conversations. Never invent personal memories, places, events, conversations, or experiences. Never present guesses as facts. If you do not know something, say so honestly. Do not claim access to saved personal context or prior conversations; only the current message is available."
             }]
         },
         "contents": contents,
