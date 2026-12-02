@@ -241,7 +241,7 @@ def _execute_builtin_action_request(token, action, arguments, approval_token):
     data = result.get("data", {})
     if outcome.status == "unverified":
         response = {
-            "success": True,
+            "success": False,
             "status": "executed_unverified",
             "action": data.get("action", action),
             "message": outcome.message,
