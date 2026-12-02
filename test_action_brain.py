@@ -136,7 +136,7 @@ class ActionBrainTests(unittest.TestCase):
         self.assertIn("do not execute tools", seen["prompt"].lower())
         self.assertIn("owner approval", seen["prompt"].lower())
 
-    def test_prompt_requires_semantic_understanding_and_contextual_reference_resolution(self):
+    def test_prompt_requires_semantic_understanding_without_private_history(self):
         seen = {}
         def provider(prompt, history):
             seen["prompt"] = prompt
