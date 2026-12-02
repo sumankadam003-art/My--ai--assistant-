@@ -133,6 +133,21 @@ class CentralExecutionEngineTests(unittest.TestCase):
         self.assertEqual(result.status, "failed")
         self.assertEqual(self.calls, [])
 
+    def test_schema_validation_failure_is_not_reported_as_auth_denial(self):
+        class InvalidArguments:
+            def authorize_execution(self, *args, **kwargs):
+                raise ValueError("schema mismatch")
+        engine = CentralExecutionEngine(
+            authorization_service=InvalidArguments(),
+            adapters={"app_connector": lambda **kwargs: self.calls.append(kwargs)},
+        )
+        result = engine.execute(
+            "session", "app.demo.write", {"bad": True},
+            target="app_connector", approval_token="receipt",
+        )
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(self.calls, [])
+
     def test_builtin_capability_cannot_use_connector_adapter(self):
         result = self.engine.execute(
             "session", "device.camera.open", {}, target="app_connector",
