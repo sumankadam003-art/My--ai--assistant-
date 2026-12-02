@@ -41,7 +41,7 @@ except ImportError:
 HOST = os.getenv("NEHA_API_HOST", "127.0.0.1")
 PORT = 8765
 gateway = NehaGateway()
-owner_auth = LocalOwnerAuth(session_ttl_seconds=None)
+owner_auth = LocalOwnerAuth(session_ttl_seconds=3600)
 
 
 def _connector_permission_allowed(actor, permission):
