@@ -105,6 +105,36 @@ class ConnectorResult:
         }
 
 
+def _validate_connector_arguments(schema, arguments):
+    if not isinstance(schema, Mapping) or schema.get("type") != "object":
+        return False
+    properties = schema.get("properties", {})
+    required = schema.get("required", [])
+    if not isinstance(properties, Mapping) or not isinstance(required, list):
+        return False
+    if schema.get("additionalProperties") is False and set(arguments) - set(properties):
+        return False
+    if any(key not in arguments for key in required):
+        return False
+    for key, value in arguments.items():
+        definition = properties.get(key)
+        if definition is None:
+            continue
+        if not isinstance(definition, Mapping):
+            return False
+        expected = definition.get("type")
+        if expected == "string":
+            if not isinstance(value, str):
+                return False
+            if len(value) < definition.get("minLength", 0) or len(value) > definition.get("maxLength", 1000000):
+                return False
+        elif expected == "boolean" and not isinstance(value, bool):
+            return False
+        elif expected == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
+            return False
+    return True
+
+
 class AppConnectorRegistry:
     """Explicit connector registry with permission and approval gates.
 
@@ -247,6 +277,8 @@ class AppConnectorRegistry:
 
         if capability.requires_approval and approved is not True:
             return ConnectorResult(False, "approval_required", "Owner approval is required.", app, capability_key)
+        if capability.input_schema is not None and not _validate_connector_arguments(capability.input_schema, args):
+            return ConnectorResult(False, "invalid_arguments", "Arguments do not match the connector input schema.", app, capability_key)
 
         try:
             result = connector.execute(capability_key, args)

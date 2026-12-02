@@ -80,6 +80,11 @@ class AppConnectorFrameworkTests(unittest.TestCase):
         self.assertEqual(result.verification, "verified")
         self.assertEqual(self.connector.calls, [("demo.read", {"key": "value"})])
 
+    def test_declared_input_schema_is_enforced_by_connector_registry(self):
+        self.registry.connect("demo")
+        result = self.registry.execute("demo", "demo.read", {"unexpected": "value"})
+        self.assertEqual(result.status, "invalid_arguments")
+        self.assertEqual(self.connector.calls, [])
     def test_permission_is_fail_closed(self):
         self.registry.connect("demo")
         result = self.registry.execute("demo", "demo.change", approved=True)
