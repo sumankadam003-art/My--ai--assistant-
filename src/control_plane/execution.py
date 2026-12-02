@@ -137,6 +137,11 @@ class CentralExecutionEngine:
             authorization = self.authorization_service.authorize_execution(
                 access_token, capability_id, clean_arguments, approval_token,
             )
+        except ValueError:
+            return ExecutionOutcome(
+                "failed", "Capability arguments failed trusted schema validation.",
+                target, capability_id, "unknown",
+            )
         except Exception:
             return ExecutionOutcome(
                 "authorization_denied", "Owner authorization or approval failed.",
