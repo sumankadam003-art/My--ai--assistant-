@@ -40,6 +40,14 @@ class ProviderPrivacyTests(unittest.TestCase):
         self.assertEqual(len(sent["contents"]), 1)
         self.assertIn("CURRENT_MESSAGE", sent["contents"][0]["parts"][0]["text"])
         self.assertNotIn("PRIVATE_HISTORY_MARKER", json.dumps(sent))
+        system_text = sent["messages"][0]["content"]
+        self.assertIn("Understand intent rather than literal wording", system_text)
+        self.assertIn("ask one focused clarification", system_text)
+        self.assertIn("state uncertainty", system_text)
+        system_text = sent["systemInstruction"]["parts"][0]["text"]
+        self.assertIn("Understand intent rather than literal wording", system_text)
+        self.assertIn("ask one focused clarification", system_text)
+        self.assertIn("state uncertainty", system_text)
 
     def test_groq_discards_directly_supplied_history(self):
         response = FakeResponse({
