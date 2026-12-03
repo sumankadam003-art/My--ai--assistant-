@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { router } from 'expo-router';
 import API_URL, { API_CONFIG_ERROR } from '../apiConfig';
+import Constants from 'expo-constants';
 import {
   Alert, Linking, View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform, Modal,
@@ -15,6 +15,10 @@ type Message = {
   from: 'neha' | 'user';
 };
 
+const nehaReleaseName = String(Constants.expoConfig?.extra?.nehaReleaseName ?? 'Neha 01');
+const nehaAppVersion = Constants.expoConfig?.version ?? 'Unknown';
+const nehaPackage = Constants.expoConfig?.android?.package ?? 'Unknown';
+
 export default function HomeScreen() {
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -27,6 +31,7 @@ export default function HomeScreen() {
   const [mode, setMode] = useState('ONLINE');
   const [backendStatus, setBackendStatus] = useState('CHECKING');
   const [loginVisible, setLoginVisible] = useState(false);
+  const [settingsVisible, setSettingsVisible] = useState(false);
   const [challengeId, setChallengeId] = useState('');
   const [challengeNumber, setChallengeNumber] = useState('');
   const [loginAnswer, setLoginAnswer] = useState('');
@@ -248,7 +253,7 @@ export default function HomeScreen() {
           </View>
           <TouchableOpacity
             style={s.headerBtn}
-            onPress={() => router.push('/settings')}
+            onPress={() => setSettingsVisible(true)}
           >
             <Text style={s.headerBtnText}>⚙</Text>
           </TouchableOpacity>
@@ -372,6 +377,54 @@ export default function HomeScreen() {
             </TouchableOpacity>
           ))}
         </View>
+        <Modal visible={settingsVisible} animationType="slide" onRequestClose={() => setSettingsVisible(false)}>
+          <SafeAreaView style={{ flex: 1, backgroundColor: '#05080D' }}>
+            <StatusBar barStyle="light-content" />
+            <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 24 }}>
+                <TouchableOpacity onPress={() => setSettingsVisible(false)} style={{ width: 42, height: 42, borderRadius: 13, borderWidth: 1, borderColor: '#38546A', alignItems: 'center', justifyContent: 'center', marginRight: 14 }}>
+                  <Text style={{ color: '#C6E9FF', fontSize: 25 }}>‹</Text>
+                </TouchableOpacity>
+                <View>
+                  <Text style={{ color: '#79CFFF', fontSize: 9, letterSpacing: 2, fontWeight: '800' }}>SYSTEM CONTROL</Text>
+                  <Text style={{ color: '#F0F7FF', fontSize: 19, fontWeight: '900', letterSpacing: 1.5, marginTop: 4 }}>NEHA SETTINGS</Text>
+                </View>
+              </View>
+              <View style={{ alignItems: 'center', padding: 24, borderRadius: 20, borderWidth: 1, borderColor: '#31546D', backgroundColor: '#0B131E', marginBottom: 24 }}>
+                <View style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 1.5, borderColor: '#8DDCFF', backgroundColor: '#152C40', alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: '#D9F5FF', fontSize: 31, fontWeight: '900' }}>N</Text>
+                </View>
+                <Text style={{ color: '#F1F7FF', fontSize: 24, fontWeight: '900', letterSpacing: 2, marginTop: 14 }}>{nehaReleaseName}</Text>
+                <Text style={{ color: '#82B5D1', fontSize: 9, letterSpacing: 1.5, marginTop: 7 }}>PERSONAL INTELLIGENCE SYSTEM</Text>
+              </View>
+              <Text style={{ color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 10 }}>NEHA INFORMATION</Text>
+              <View style={{ backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 16, marginBottom: 22 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10 }}>
+                  <Text style={{ color: '#7F9AAF', fontSize: 12 }}>Release identity</Text>
+                  <Text style={{ color: '#EAF6FF', fontSize: 12, fontWeight: '800' }}>{nehaReleaseName}</Text>
+                </View>
+                <View style={{ height: 1, backgroundColor: '#24394B' }} />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10 }}>
+                  <Text style={{ color: '#7F9AAF', fontSize: 12 }}>App version</Text>
+                  <Text style={{ color: '#EAF6FF', fontSize: 12, fontWeight: '800' }}>{nehaAppVersion}</Text>
+                </View>
+                <View style={{ height: 1, backgroundColor: '#24394B' }} />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10 }}>
+                  <Text style={{ color: '#7F9AAF', fontSize: 12 }}>Android package</Text>
+                  <Text style={{ color: '#EAF6FF', fontSize: 11, fontWeight: '800', flexShrink: 1, textAlign: 'right' }}>{nehaPackage}</Text>
+                </View>
+              </View>
+              <Text style={{ color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 10 }}>ABOUT NEHA</Text>
+              <View style={{ backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 16, marginBottom: 22 }}>
+                <Text style={{ color: '#B7C9D8', fontSize: 13, lineHeight: 21 }}>Neha is a personal AI assistant connected to its central backend. This page is the information area for release details, capabilities, and future updates.</Text>
+              </View>
+              <Text style={{ color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 10 }}>RELEASE INFORMATION</Text>
+              <View style={{ backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 16 }}>
+                <Text style={{ color: '#B7C9D8', fontSize: 13, lineHeight: 21 }}>This is the first numbered release identity. Future releases will follow Neha 02, Neha 03, and onward. Release notes and additional system information can be added here as features are completed.</Text>
+              </View>
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
         <Modal visible={loginVisible} transparent animationType="fade" onRequestClose={() => setLoginVisible(false)}>
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.82)', justifyContent: 'center', padding: 24 }}>
             <View style={{ backgroundColor: '#101D2A', borderColor: '#5CBFFF', borderWidth: 1, borderRadius: 18, padding: 20 }}>
