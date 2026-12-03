@@ -168,6 +168,24 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             response = error
         return response.code, json.loads(response.read().decode())
 
+    def test_health_reports_liveness_and_chat_readiness(self):
+        status, result = self.request("GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["status"], "ready")
+        self.assertTrue(result["checks"]["gateway_initialized"])
+        self.assertTrue(result["checks"]["chat_orchestrator_initialized"])
+
+    def test_health_distinguishes_live_server_from_unready_chat_router(self):
+        with patch.object(app_api, "request_orchestrator", None):
+            status, result = self.request("GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["ready"])
+        self.assertEqual(result["status"], "not_ready")
+        self.assertFalse(result["checks"]["chat_orchestrator_initialized"])
+
     def test_actions_list_requires_login(self):
         status, _ = self.request("GET", "/actions")
         self.assertEqual(status, 401)
