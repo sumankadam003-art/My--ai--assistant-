@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import API_URL, { API_CONFIG_ERROR } from '../apiConfig';
 import Constants from 'expo-constants';
 import {
@@ -37,6 +37,7 @@ export default function HomeScreen() {
   const [loginAnswer, setLoginAnswer] = useState('');
   const [loginError, setLoginError] = useState('');
   const [pendingMessage, setPendingMessage] = useState('');
+  const chatScrollRef = useRef<ScrollView>(null);
 
   useEffect(() => {
     let active = true;
@@ -240,7 +241,8 @@ export default function HomeScreen() {
       <StatusBar barStyle="light-content" />
       <KeyboardAvoidingView
         style={s.root}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
+        keyboardVerticalOffset={0}
       >
         <View style={s.header}>
           <View style={s.avatarSmall}>
@@ -260,9 +262,14 @@ export default function HomeScreen() {
         </View>
 
         <ScrollView
+          ref={chatScrollRef}
           style={s.scroll}
           contentContainerStyle={s.content}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          onContentSizeChange={() => {
+            chatScrollRef.current?.scrollToEnd({ animated: true });
+          }}
         >
           <View style={s.hero}>
             <View style={s.outerRing}>
