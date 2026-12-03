@@ -180,15 +180,16 @@ export default function HomeScreen() {
       if (typeof data.reply !== 'string') throw new Error('Neha API responded, but the reply field was missing or invalid.');
       setMessages(old => [...old, { id: String(Date.now()) + '-reply', text: data.reply as string, from: 'neha' }]);
       if (data.pending_plan && typeof data.pending_plan.plan_id === 'string' && Array.isArray(data.pending_plan.steps)) {
-        const details = data.pending_plan.steps.map((step: { action?: string; arguments?: Record<string, string> }, index: number) =>
-          `${index + 1}. ${String(step.action || 'Unknown action')}\n${JSON.stringify(step.arguments || {})}`
-        ).join('\n\n');
+        const planId = data.pending_plan.plan_id;
+        const details = data.pending_plan.steps.map((step, index) =>
+          `${index + 1}. ${String(step.action || 'Unknown action')}\\n${JSON.stringify(step.arguments || {})}`
+        ).join('\\n\\n');
         Alert.alert(
           'Review action plan',
-          `Neha proposes these actions:\n\n${details}\n\nYour signed-in owner session and explicit approval are required. Actions run in order; if a later step fails, earlier steps may already have happened.`,
+          `Neha proposes these actions:\\n\\n${details}\\n\\nYour signed-in owner session and explicit approval are required. Actions run in order; if a later step fails, earlier steps may already have happened.`,
           [
-            { text: 'Cancel', style: 'cancel', onPress: () => { void cancelChatPlan(data.pending_plan.plan_id); } },
-            { text: 'Approve plan', style: 'default', onPress: () => { void approveChatPlan(data.pending_plan.plan_id); } },
+            { text: 'Cancel', style: 'cancel', onPress: () => { void cancelChatPlan(planId); } },
+            { text: 'Approve plan', style: 'default', onPress: () => { void approveChatPlan(planId); } },
           ],
           { cancelable: false },
         );
