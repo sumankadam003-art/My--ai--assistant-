@@ -243,7 +243,7 @@ export default function HomeScreen() {
       <StatusBar barStyle="light-content" />
       <KeyboardAvoidingView
         style={s.root}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         keyboardVerticalOffset={0}
       >
         <View style={s.header}>
