@@ -261,6 +261,26 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
 
+        <View style={s.topTabs}>
+          {[
+            ['◉', 'CHAT'],
+            ['♫', 'VOICE'],
+            ['▦', 'TOOLS'],
+            ['•••', 'MORE'],
+          ].map(([icon, label], i) => (
+            <TouchableOpacity
+              key={label}
+              style={s.tab}
+              onPress={() => i !== 0 && notice(label, `${label} controls will be implemented next.`)}
+              accessibilityRole="button"
+              accessibilityLabel={`${label} tab`}
+            >
+              <Text style={[s.tabIcon, i === 0 && s.tabActive]}>{icon}</Text>
+              <Text style={[s.tabLabel, i === 0 && s.tabLabelActive]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
         <ScrollView
           ref={chatScrollRef}
           style={s.scroll}
@@ -367,23 +387,6 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
 
-        <View style={s.bottom}>
-          {[
-            ['◉', 'CHAT'],
-            ['♫', 'VOICE'],
-            ['▦', 'TOOLS'],
-            ['•••', 'MORE'],
-          ].map(([icon, label], i) => (
-            <TouchableOpacity
-              key={label}
-              style={s.tab}
-              onPress={() => i !== 0 && notice(label, `${label} controls will be implemented next.`)}
-            >
-              <Text style={[s.tabIcon, i === 0 && s.tabActive]}>{icon}</Text>
-              <Text style={[s.tabLabel, i === 0 && s.tabLabelActive]}>{label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
         <Modal visible={settingsVisible} animationType="slide" onRequestClose={() => setSettingsVisible(false)}>
           <SafeAreaView style={{ flex: 1, backgroundColor: '#05080D' }}>
             <StatusBar barStyle="light-content" />
@@ -573,11 +576,12 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   sendText: { color: '#F4FCFF', fontSize: 22 },
-  bottom: {
-    flexDirection: 'row', justifyContent: 'space-around', paddingVertical: 9,
-    backgroundColor: '#0B111A', borderTopWidth: 1, borderTopColor: '#263D50',
+  topTabs: {
+    flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center',
+    paddingHorizontal: 8, paddingVertical: 8, backgroundColor: '#0B111A',
+    borderBottomWidth: 1, borderBottomColor: '#263D50',
   },
-  tab: { minWidth: 55, alignItems: 'center' },
+  tab: { flex: 1, minWidth: 55, alignItems: 'center', paddingVertical: 2 },
   tabIcon: { color: '#71899E', fontSize: 20, height: 25 },
   tabActive: { color: '#8DDCFF' },
   tabLabel: { color: '#71899E', fontSize: 9, marginTop: 3, letterSpacing: 1 },
