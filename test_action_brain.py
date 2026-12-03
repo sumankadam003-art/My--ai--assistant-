@@ -146,7 +146,10 @@ class ActionBrainTests(unittest.TestCase):
             history=[{"role": "user", "content": "Open YouTube"}],
         )
         prompt = seen["prompt"].lower()
-        self.assertIn("rather than matching", prompt)
+        self.assertIn("meaning, not literal wording or exact keyword matches", prompt)
+        self.assertIn("misspellings", prompt)
+        self.assertIn("speech-to-text errors", prompt)
+        self.assertIn("respect negation", prompt)
         self.assertIn("synonyms", prompt)
         self.assertIn("do not assume access to previous conversation turns", prompt)
         self.assertIn("ask a concise clarification", prompt)
