@@ -69,6 +69,9 @@ jobs:
     name: Mobile checks (Expo / TypeScript)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # The APK and Termux backend run on the same Android phone.
+      EXPO_PUBLIC_API_URL: http://127.0.0.1:8765
     defaults:
       run:
         working-directory: neha-mobile
