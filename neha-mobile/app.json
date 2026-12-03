@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.govind_kadam_ai.nehamobile"
+      "package": "com.govind_kadam_ai.nehamobile",
+      "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
       "output": "server",
