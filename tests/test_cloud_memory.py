@@ -230,5 +230,14 @@ class CloudMemoryAPIIntegrationTests(unittest.TestCase):
         self.assertFalse(result["success"])
 
 
+    def test_health_reports_full_cloud_memory_configuration(self):
+        from urllib.request import urlopen
+        with patch.object(app_api, "is_cloud_memory_configured", return_value=False):
+            with urlopen(self.base + "/health", timeout=3) as response:
+                import json
+                result = json.loads(response.read().decode())
+        self.assertFalse(result["cloud_memory_configured"])
+
+
 if __name__ == "__main__":
     unittest.main()
