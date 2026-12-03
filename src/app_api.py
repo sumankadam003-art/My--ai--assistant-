@@ -13,6 +13,7 @@ try:
     from .request_orchestrator import RequestOrchestrator
     from .cloud_memory import (
         NEHA_CLOUD_OWNER_ID, save_cloud_memory, load_cloud_memories,
+        is_configured as is_cloud_memory_configured,
     )
     from .action_registry import build_default_action_manager, MOBILE_ACTION_URLS
     from .action_service_factory import build_authorized_action_service, ActionServiceConfigurationError
@@ -27,6 +28,7 @@ except ImportError:
     from request_orchestrator import RequestOrchestrator
     from cloud_memory import (
         NEHA_CLOUD_OWNER_ID, save_cloud_memory, load_cloud_memories,
+        is_configured as is_cloud_memory_configured,
     )
     from action_registry import build_default_action_manager, MOBILE_ACTION_URLS
     from action_service_factory import build_authorized_action_service, ActionServiceConfigurationError
@@ -374,7 +376,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             self.send_json(200, {
                 "ok": True,
                 "service": "Neha API",
-                "cloud_memory_configured": bool(NEHA_CLOUD_OWNER_ID),
+                "cloud_memory_configured": is_cloud_memory_configured(),
             })
             return
         if self.path == "/connectors":
