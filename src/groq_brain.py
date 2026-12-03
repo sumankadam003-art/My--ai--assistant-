@@ -8,8 +8,6 @@ from pathlib import Path
 KEY_FILE = Path.home() / ".config/neha-assistant/.env"
 MAX_RESPONSE_BYTES = 1_048_576
 MAX_PROMPT_CHARS = 20_000
-MAX_HISTORY_MESSAGE_CHARS = 10_000
-MAX_HISTORY_TOTAL_CHARS = 100_000
 
 
 def ask_groq(prompt, history=None):
@@ -18,29 +16,8 @@ def ask_groq(prompt, history=None):
     if len(prompt) > MAX_PROMPT_CHARS:
         raise ValueError("Prompt exceeds the 20,000-character limit.")
 
-    if history is None:
-        history = []
-    elif not isinstance(history, list):
-        raise ValueError("History must be a list.")
-
-    safe_history = []
-    for item in history:
-        if not isinstance(item, dict):
-            continue
-        role = item.get("role")
-        content = item.get("content")
-        if role in ("user", "assistant") and isinstance(content, str) and content.strip():
-            safe_history.append({"role": role, "content": content})
-
-    safe_history = safe_history[-40:]
-    total_history_chars = 0
-    for item in safe_history:
-        content = item["content"]
-        if len(content) > MAX_HISTORY_MESSAGE_CHARS:
-            raise ValueError("A history message exceeds the 10,000-character limit.")
-        total_history_chars += len(content)
-        if total_history_chars > MAX_HISTORY_TOTAL_CHARS:
-            raise ValueError("Conversation history exceeds the 100,000-character limit.")
+    # Deliberately discard caller-supplied history. The parameter remains for
+    # backwards compatibility, but remote requests contain only the current prompt.
 
     env = {}
     try:
@@ -70,9 +47,8 @@ def ask_groq(prompt, history=None):
         "messages": [
             {
                 "role": "system",
-                "content": "You are Neha, a friendly and trustworthy personal AI assistant. Be warm, respectful, emotionally supportive, clear, and concise. Keep a consistent identity across conversations. Never invent personal memories, places, events, conversations, or experiences. Never present guesses as facts. If you do not know something, say so honestly. Use saved personal context only when relevant."
+                "content": "You are Neha, a friendly and trustworthy personal AI assistant. Be warm, respectful, emotionally supportive, clear, and concise. Keep a consistent identity across conversations. Never invent personal memories, places, events, conversations, or experiences. Never present guesses as facts. If you do not know something, say so honestly. Do not claim access to saved personal context or prior conversations; only the current message is available."
             },
-            *safe_history,
             {"role": "user", "content": prompt.strip()}
         ],
         "temperature": 0.7,

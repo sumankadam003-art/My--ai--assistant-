@@ -4,20 +4,72 @@ import unittest
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import app_api
 
 
 class FakeCentralAuthorization:
+    ACTION_IDS = {
+        "safe test": "device.battery",
+        "send_sms": "messaging.sms.compose",
+        **{action: "app." + action.split()[1] + ".open" for action in app_api.MOBILE_ACTION_URLS},
+    }
+
+    class Registry:
+        @staticmethod
+        def validate_builtin_arguments(capability_id, arguments):
+            return True
+
+    def __init__(self):
+        self.capability_registry = self.Registry()
+
     def authorize_request(self, token, capability_id):
         return {"owner_id": "test-owner", "descriptor": {"capability_id": capability_id}}
 
+    def request_approval(self, token, capability_id, arguments, *, owner_confirmed):
+        if owner_confirmed is not True:
+            raise PermissionError("confirmation required")
+        return {"success": True, "approval_token": "single-use-token", "expires_in_seconds": 120}
+
+    def authorize_execution(self, token, capability_id, arguments, approval_token=None):
+        action = next((name for name, value in self.ACTION_IDS.items() if value == capability_id), None)
+        if token != "valid" or approval_token != "single-use-token" or action is None:
+            raise PermissionError("approval denied")
+        return {
+            "owner_id": "test-owner",
+            "descriptor": {
+                "capability_id": capability_id,
+                "source": "builtin",
+                "legacy_action": action,
+                "platforms": ["android", "termux"],
+            },
+        }
+
 
 class FakeActionService:
+    class Bridge:
+        def __init__(self, service):
+            self.service = service
+
+        def execute(self, action, *, arguments, actor, approved):
+            if approved is not True or actor != "test-owner":
+                return {"success": False, "status": "permission_denied", "action": action}
+            self.service.executed.append(action)
+            if action in self.service.fail_actions:
+                return {"success": False, "status": "execution_failed", "action": action}
+            return {
+                "success": True,
+                "status": "executed_unverified",
+                "action": action,
+                "message": "Test action ran",
+                "verification": "not_performed",
+            }
+
     def __init__(self):
         self.executed = []
         self.fail_actions = set()
+        self._bridge = self.Bridge(self)
 
     def list_actions(self, identity=None):
         return [
@@ -26,13 +78,15 @@ class FakeActionService:
         ]
 
     def _find_action(self, action):
-        if action not in ("safe test", "send_sms"):
+        if action not in ("safe test", "send_sms", *app_api.MOBILE_ACTION_URLS):
             raise ValueError("This action is not registered.")
         return {"name": action, "enabled": True}
 
     @staticmethod
     def _validate_arguments(action, arguments):
         if action == "safe test" and arguments == {}:
+            return {}
+        if action in app_api.MOBILE_ACTION_URLS and arguments == {}:
             return {}
         if action == "send_sms" and set(arguments) == {"recipient", "message"}:
             return arguments
@@ -91,7 +145,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.central_patch.start()
         self.addCleanup(self.central_patch.stop)
         self.capability_patch = patch.object(
-            app_api, "_builtin_capability_id", lambda action: "device.battery",
+            app_api, "_builtin_capability_id", lambda action: FakeCentralAuthorization.ACTION_IDS[action],
         )
         self.capability_patch.start()
         self.addCleanup(self.capability_patch.stop)
@@ -113,6 +167,24 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         except HTTPError as error:
             response = error
         return response.code, json.loads(response.read().decode())
+
+    def test_health_reports_liveness_and_chat_readiness(self):
+        status, result = self.request("GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["status"], "ready")
+        self.assertTrue(result["checks"]["gateway_initialized"])
+        self.assertTrue(result["checks"]["chat_orchestrator_initialized"])
+
+    def test_health_distinguishes_live_server_from_unready_chat_router(self):
+        with patch.object(app_api, "request_orchestrator", None):
+            status, result = self.request("GET", "/health")
+        self.assertEqual(status, 200)
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["ready"])
+        self.assertEqual(result["status"], "not_ready")
+        self.assertFalse(result["checks"]["chat_orchestrator_initialized"])
 
     def test_actions_list_requires_login(self):
         status, _ = self.request("GET", "/actions")
@@ -137,6 +209,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         }, token="valid")
         self.assertEqual(status, 200)
         self.assertEqual(result["status"], "executed_unverified")
+        self.assertFalse(result["success"])
         self.assertEqual(self.service.executed, ["safe test"])
 
     def execute_with_approval(self, action):
@@ -170,11 +243,13 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertEqual(result["status"], "execution_failed")
         self.assertNotIn("launch_url", result)
 
-    def test_invalid_action_does_not_return_launch_url(self):
-        status, result = self.execute_with_approval("open nonexistent")
-        self.assertEqual(status, 200)
-        self.assertEqual(result["status"], "action_unavailable")
-        self.assertNotIn("launch_url", result)
+    def test_unregistered_action_cannot_receive_an_approval(self):
+        status, result = self.request("POST", "/actions/approve", {
+            "action": "open nonexistent", "arguments": {}, "owner_confirmed": True,
+        }, token="valid")
+        self.assertEqual(status, 400)
+        self.assertFalse(result["success"])
+        self.assertEqual(self.service.executed, [])
 
     def test_chat_action_plan_requires_owner_confirmation_then_executes(self):
         planned = {
@@ -326,6 +401,137 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         status, _ = self.request("POST", "/auth/logout", {}, token="invalid")
         self.assertEqual(status, 401)
 
+
+
+    def test_connector_execute_uses_central_engine_and_returns_verification(self):
+        class Outcome:
+            status = "unverified"
+            message = "Connector action was attempted but not independently verified."
+            def to_dict(self):
+                return {
+                    "status": self.status,
+                    "message": self.message,
+                    "target": "app_connector",
+                    "capability_id": "app.demo.demo.read",
+                    "owner_id": "test-owner",
+                    "data": {"verification": "not_performed"},
+                }
+
+        class FakeExecutionEngine:
+            def __init__(self):
+                self.calls = []
+            def execute(self, *args, **kwargs):
+                self.calls.append((args, kwargs))
+                return Outcome()
+
+        engine = FakeExecutionEngine()
+        with patch.object(app_api, "get_execution_engine", return_value=engine):
+            status, result = self.request("POST", "/connectors/execute", {
+                "app_id": "demo",
+                "capability_id": "demo.read",
+                "arguments": {"query": "status"},
+                "approval_token": "one-time-receipt",
+            }, token="valid")
+
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "unverified")
+        self.assertFalse(result["success"])
+        self.assertEqual(result["verification"], "not_performed")
+        self.assertEqual(len(engine.calls), 1)
+        args, kwargs = engine.calls[0]
+        self.assertEqual(args, ("valid", "app.demo.demo.read", {"query": "status"}))
+        self.assertEqual(kwargs, {
+            "target": "app_connector",
+            "approval_token": "one-time-receipt",
+        })
+
+    def test_connector_execute_rejects_malformed_arguments_before_engine(self):
+        engine = Mock()
+        with patch.object(app_api, "get_execution_engine", return_value=engine):
+            status, result = self.request("POST", "/connectors/execute", {
+                "app_id": "demo",
+                "capability_id": "demo.read",
+                "arguments": ["not", "an", "object"],
+            }, token="valid")
+        self.assertEqual(status, 400)
+        engine.execute.assert_not_called()
+
+    def test_connector_execute_reports_central_authorization_denial(self):
+        class DeniedOutcome:
+            status = "authorization_denied"
+            message = "Owner authorization or approval failed."
+            def to_dict(self):
+                return {
+                    "status": self.status,
+                    "message": self.message,
+                    "target": "app_connector",
+                    "capability_id": "app.demo.demo.change",
+                    "owner_id": "unknown",
+                    "data": {"verification": "not_performed"},
+                }
+
+        engine = Mock()
+        engine.execute.return_value = DeniedOutcome()
+        with patch.object(app_api, "get_execution_engine", return_value=engine):
+            status, result = self.request("POST", "/connectors/execute", {
+                "app_id": "demo",
+                "capability_id": "demo.change",
+                "arguments": {"enabled": True},
+                "approval_token": "invalid-receipt",
+            }, token="valid")
+        self.assertEqual(status, 403)
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status"], "authorization_denied")
+
+
+    def test_get_execution_engine_is_cached_for_current_owner_auth(self):
+        old_engine = app_api._central_execution_engine
+        old_auth = app_api._central_execution_engine_auth
+        self.addCleanup(setattr, app_api, "_central_execution_engine", old_engine)
+        self.addCleanup(setattr, app_api, "_central_execution_engine_auth", old_auth)
+        app_api._central_execution_engine = None
+        app_api._central_execution_engine_auth = None
+        central_auth = object()
+        engine = object()
+        with (
+            patch.object(app_api, "get_central_authorization", return_value=central_auth),
+            patch.object(app_api, "CentralExecutionEngine", return_value=engine) as factory,
+        ):
+            self.assertIs(app_api.get_execution_engine(), engine)
+            self.assertIs(app_api.get_execution_engine(), engine)
+        factory.assert_called_once_with(
+            authorization_service=central_auth,
+            adapters={
+                "app_connector": app_api._execute_app_connector,
+                "android": app_api._execute_builtin_action,
+                "python": app_api._execute_builtin_action,
+            },
+        )
+
+    def test_connector_adapter_routes_to_registered_runtime_and_preserves_verification(self):
+        with patch.object(
+            app_api.request_orchestrator,
+            "execute_app_capability",
+            return_value={
+                "status": "completed",
+                "message": "Connector operation verified.",
+                "verification": "verified",
+            },
+        ) as execute:
+            outcome = app_api._execute_app_connector(
+                descriptor={
+                    "app_id": "demo",
+                    "capability_id": "app.demo.demo.read",
+                },
+                arguments={"query": "status"},
+                owner_id="test-owner",
+            )
+        self.assertEqual(outcome["status"], "completed")
+        self.assertEqual(outcome["data"]["verification"], "verified")
+        execute.assert_called_once_with(
+            "demo", "demo.read", {"query": "status"},
+            actor="test-owner", owner_approved=True,
+        )
 
 if __name__ == "__main__":
     unittest.main()

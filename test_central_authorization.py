@@ -11,6 +11,7 @@ class Registry:
         self.items = {
             "device.read": {
                 "capability_id": "device.read",
+                "source": "builtin",
                 "required_permissions": ["device.read"],
                 "requires_approval": False,
                 "risk": "low",
@@ -25,11 +26,28 @@ class Registry:
             },
             "files.delete": {
                 "capability_id": "files.delete",
+                "source": "builtin",
                 "required_permissions": ["files.delete"],
                 "requires_approval": True,
                 "risk": "high",
             },
+            "app.demo.write": {
+                "capability_id": "app.demo.write",
+                "source": "app_connector",
+                "required_permissions": [],
+                "requires_approval": True,
+                "risk": "high",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string", "minLength": 1}},
+                    "required": ["name"],
+                    "additionalProperties": False,
+                },
+            },
         }
+
+    def validate_builtin_arguments(self, capability_id, arguments):
+        return True
 
     def get(self, capability_id):
         if capability_id not in self.items:
@@ -114,6 +132,22 @@ class CentralAuthorizationTests(unittest.TestCase):
             CapabilityAuthorizationError, "no trusted input schema"
         ):
             self.service.authorize_execution("valid", "app.unknown.write", {})
+
+    def test_invalid_connector_arguments_do_not_consume_receipt(self):
+        approval = self.service.request_approval(
+            "valid", "app.demo.write", {"name": "Neha"},
+            owner_confirmed=True,
+        )
+        with self.assertRaises(ValueError):
+            self.service.authorize_execution(
+                "valid", "app.demo.write", {"name": 42},
+                approval["approval_token"],
+            )
+        result = self.service.authorize_execution(
+            "valid", "app.demo.write", {"name": "Neha"},
+            approval["approval_token"],
+        )
+        self.assertEqual(result["owner_id"], "owner-1")
 
     def test_unknown_capability_and_non_json_arguments_fail_closed(self):
         with self.assertRaises(CapabilityAuthorizationError):

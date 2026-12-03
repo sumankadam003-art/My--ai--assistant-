@@ -8,6 +8,57 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional
 
 
+
+def _validate_json_schema(schema, value, path="$"):
+    """Validate the deliberately small JSON Schema subset used by connectors."""
+    if not isinstance(schema, Mapping) or schema.get("type") != "object":
+        raise ValueError("A trusted object input schema is required.")
+    expected = schema.get("type")
+    type_checks = {
+        "object": lambda item: isinstance(item, Mapping),
+        "array": lambda item: isinstance(item, list),
+        "string": lambda item: isinstance(item, str),
+        "integer": lambda item: isinstance(item, int) and not isinstance(item, bool),
+        "number": lambda item: isinstance(item, (int, float)) and not isinstance(item, bool),
+        "boolean": lambda item: isinstance(item, bool),
+        "null": lambda item: item is None,
+    }
+    def validate(node_schema, node, node_path):
+        kind = node_schema.get("type")
+        if kind not in type_checks or not type_checks[kind](node):
+            raise ValueError("Invalid value type at " + node_path)
+        if "enum" in node_schema and node not in node_schema["enum"]:
+            raise ValueError("Value is not allowed at " + node_path)
+        if kind == "object":
+            properties = node_schema.get("properties", {})
+            required = node_schema.get("required", [])
+            if not isinstance(properties, Mapping) or not isinstance(required, (list, tuple)):
+                raise ValueError("Invalid object schema at " + node_path)
+            if any(key not in node for key in required):
+                raise ValueError("Missing required property at " + node_path)
+            if node_schema.get("additionalProperties", True) is False:
+                if any(key not in properties for key in node):
+                    raise ValueError("Unexpected property at " + node_path)
+            for key, child in node.items():
+                if key in properties:
+                    validate(properties[key], child, node_path + "." + str(key))
+        elif kind == "array":
+            if "items" in node_schema:
+                for index, child in enumerate(node):
+                    validate(node_schema["items"], child, node_path + "[" + str(index) + "]")
+        elif kind == "string":
+            if len(node) < node_schema.get("minLength", 0):
+                raise ValueError("String is too short at " + node_path)
+            if "maxLength" in node_schema and len(node) > node_schema["maxLength"]:
+                raise ValueError("String is too long at " + node_path)
+        elif kind in ("integer", "number"):
+            if "minimum" in node_schema and node < node_schema["minimum"]:
+                raise ValueError("Number is below minimum at " + node_path)
+            if "maximum" in node_schema and node > node_schema["maximum"]:
+                raise ValueError("Number is above maximum at " + node_path)
+    validate(schema, value, path)
+
+
 @dataclass(frozen=True)
 class ExecutionOutcome:
     status: str
@@ -86,6 +137,11 @@ class CentralExecutionEngine:
             authorization = self.authorization_service.authorize_execution(
                 access_token, capability_id, clean_arguments, approval_token,
             )
+        except ValueError:
+            return ExecutionOutcome(
+                "failed", "Capability arguments failed trusted schema validation.",
+                target, capability_id, "unknown",
+            )
         except Exception:
             return ExecutionOutcome(
                 "authorization_denied", "Owner authorization or approval failed.",
@@ -144,6 +200,16 @@ class CentralExecutionEngine:
                 "unsupported", "Capability source is not trusted for execution.",
                 target, capability_id, owner_id,
             )
+
+        if source == "app_connector":
+            schema = descriptor.get("input_schema")
+            try:
+                _validate_json_schema(schema, clean_arguments)
+            except Exception:
+                return ExecutionOutcome(
+                    "failed", "Connector arguments failed trusted schema validation.",
+                    target, capability_id, owner_id,
+                )
 
         adapter = self.adapters.get(target)
         if adapter is None:

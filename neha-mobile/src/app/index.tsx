@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import API_URL from '../apiConfig';
+import API_URL, { API_CONFIG_ERROR } from '../apiConfig';
+import Constants from 'expo-constants';
 import {
   Alert, Linking, View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform, Modal,
@@ -14,6 +15,10 @@ type Message = {
   from: 'neha' | 'user';
 };
 
+const nehaReleaseName = String(Constants.expoConfig?.extra?.nehaReleaseName ?? 'Neha 01');
+const nehaAppVersion = Constants.expoConfig?.version ?? 'Unknown';
+const nehaPackage = Constants.expoConfig?.android?.package ?? 'Unknown';
+
 export default function HomeScreen() {
   const [messages, setMessages] = useState<Message[]>([
     {
@@ -26,6 +31,7 @@ export default function HomeScreen() {
   const [mode, setMode] = useState('ONLINE');
   const [backendStatus, setBackendStatus] = useState('CHECKING');
   const [loginVisible, setLoginVisible] = useState(false);
+  const [settingsVisible, setSettingsVisible] = useState(false);
   const [challengeId, setChallengeId] = useState('');
   const [challengeNumber, setChallengeNumber] = useState('');
   const [loginAnswer, setLoginAnswer] = useState('');
@@ -34,27 +40,31 @@ export default function HomeScreen() {
 
   useEffect(() => {
     let active = true;
-
     const checkBackend = async () => {
+      if (API_CONFIG_ERROR) {
+        if (active) setBackendStatus('API CONFIGURATION ERROR');
+        return;
+      }
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
       try {
-        const response = await fetch(`${API_URL}/health`);
-        const data = await response.json();
-
-        if (active) {
-          setBackendStatus(response.ok && data.ok ? 'AI BACKEND ONLINE' : 'BACKEND OFFLINE');
-        }
-      } catch {
-        if (active) setBackendStatus('BACKEND OFFLINE');
+        const response = await fetch(`${API_URL}/health`, { signal: controller.signal });
+        const raw = await response.text();
+        let data: { ok?: boolean; ready?: boolean } | null = null;
+        try { data = JSON.parse(raw); } catch { /* Invalid health payload. */ }
+        if (!active) return;
+        if (!response.ok || !data?.ok) setBackendStatus(`API ERROR · HTTP ${response.status}`);
+        else if (data.ready === true) setBackendStatus('API ONLINE · CHAT ROUTER READY');
+        else setBackendStatus('API ONLINE · CHAT ROUTER NOT READY');
+      } catch (error) {
+        if (active) setBackendStatus(error instanceof Error && error.name === 'AbortError' ? 'API CHECK TIMED OUT' : 'API UNREACHABLE');
+      } finally {
+        clearTimeout(timeout);
       }
     };
-
-    checkBackend();
-    const timer = setInterval(checkBackend, 10000);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
+    void checkBackend();
+    const timer = setInterval(() => { void checkBackend(); }, 10000);
+    return () => { active = false; clearInterval(timer); };
   }, []);
 
 
@@ -136,12 +146,32 @@ export default function HomeScreen() {
     setInput('');
     setMode('THINKING');
     try {
+      if (API_CONFIG_ERROR) throw new Error(API_CONFIG_ERROR);
       const history = messages.slice(-40).map(item => ({
         role: item.from === 'user' ? 'user' : 'assistant',
         content: item.text,
       }));
-      const response = await fetch(`${API_URL}/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ message: value, history }) });
-      const data = await response.json();
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      let response: Response;
+      let rawBody: string;
+      try {
+        response = await fetch(`${API_URL}/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ message: value, history }),
+          signal: controller.signal,
+        });
+        rawBody = await response.text();
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') throw new Error('Neha API request timed out after 30 seconds. Check that the Termux backend is running.');
+        throw new Error(`Cannot reach Neha API at ${API_URL}. Check the Termux server and API address. ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        clearTimeout(timeout);
+      }
+      let data: { reply?: unknown; error?: unknown; pending_plan?: { plan_id?: string; steps?: Array<{ action?: string; arguments?: Record<string, string> }> }; launch_url?: unknown } = {};
+      try { data = JSON.parse(rawBody); }
+      catch { throw new Error(`Neha API returned an invalid response (HTTP ${response.status}).`); }
       if (response.status === 401) {
         await logout();
         const challenge = await getChallenge();
@@ -152,18 +182,20 @@ export default function HomeScreen() {
         setLoginError('Your session expired. Sign in again.');
         return;
       }
-      if (!response.ok) throw new Error();
-      setMessages(old => [...old, { id: String(Date.now()) + '-reply', text: String(data.reply), from: 'neha' }]);
+      if (!response.ok) throw new Error(typeof data.error === 'string' ? `Neha API error (HTTP ${response.status}): ${data.error}` : `Neha API error (HTTP ${response.status}).`);
+      if (typeof data.reply !== 'string') throw new Error('Neha API responded, but the reply field was missing or invalid.');
+      setMessages(old => [...old, { id: String(Date.now()) + '-reply', text: data.reply as string, from: 'neha' }]);
       if (data.pending_plan && typeof data.pending_plan.plan_id === 'string' && Array.isArray(data.pending_plan.steps)) {
-        const details = data.pending_plan.steps.map((step: { action?: string; arguments?: Record<string, string> }, index: number) =>
-          `${index + 1}. ${String(step.action || 'Unknown action')}\n${JSON.stringify(step.arguments || {})}`
-        ).join('\n\n');
+        const planId = data.pending_plan.plan_id;
+        const details = data.pending_plan.steps.map((step, index) =>
+          `${index + 1}. ${String(step.action || 'Unknown action')}\\n${JSON.stringify(step.arguments || {})}`
+        ).join('\\n\\n');
         Alert.alert(
           'Review action plan',
-          `Neha proposes these actions:\n\n${details}\n\nYour signed-in owner session and explicit approval are required. Actions run in order; if a later step fails, earlier steps may already have happened.`,
+          `Neha proposes these actions:\\n\\n${details}\\n\\nYour signed-in owner session and explicit approval are required. Actions run in order; if a later step fails, earlier steps may already have happened.`,
           [
-            { text: 'Cancel', style: 'cancel', onPress: () => { void cancelChatPlan(data.pending_plan.plan_id); } },
-            { text: 'Approve plan', style: 'default', onPress: () => { void approveChatPlan(data.pending_plan.plan_id); } },
+            { text: 'Cancel', style: 'cancel', onPress: () => { void cancelChatPlan(planId); } },
+            { text: 'Approve plan', style: 'default', onPress: () => { void approveChatPlan(planId); } },
           ],
           { cancelable: false },
         );
@@ -176,8 +208,9 @@ export default function HomeScreen() {
         }
       }
       setMode('ONLINE');
-    } catch {
-      setMessages(old => [...old, { id: String(Date.now()) + '-error', text: 'Could not connect to Neha AI. Check that the API server is running.', from: 'neha' }]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Unexpected chat request failure.';
+      setMessages(old => [...old, { id: String(Date.now()) + '-error', text: detail, from: 'neha' }]);
       setMode('CONNECTION ERROR');
     }
   }
@@ -220,7 +253,7 @@ export default function HomeScreen() {
           </View>
           <TouchableOpacity
             style={s.headerBtn}
-            onPress={() => Alert.alert('Owner session', 'Log out of Neha on this device?', [{ text: 'Cancel', style: 'cancel' }, { text: 'Log out', style: 'destructive', onPress: () => { void logout().then(() => notice('Logged out', 'A fresh login challenge is required before using protected features.')); } }])}
+            onPress={() => setSettingsVisible(true)}
           >
             <Text style={s.headerBtnText}>⚙</Text>
           </TouchableOpacity>
@@ -344,6 +377,54 @@ export default function HomeScreen() {
             </TouchableOpacity>
           ))}
         </View>
+        <Modal visible={settingsVisible} animationType="slide" onRequestClose={() => setSettingsVisible(false)}>
+          <SafeAreaView style={{ flex: 1, backgroundColor: '#05080D' }}>
+            <StatusBar barStyle="light-content" />
+            <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 24 }}>
+                <TouchableOpacity onPress={() => setSettingsVisible(false)} style={{ width: 42, height: 42, borderRadius: 13, borderWidth: 1, borderColor: '#38546A', alignItems: 'center', justifyContent: 'center', marginRight: 14 }}>
+                  <Text style={{ color: '#C6E9FF', fontSize: 25 }}>‹</Text>
+                </TouchableOpacity>
+                <View>
+                  <Text style={{ color: '#79CFFF', fontSize: 9, letterSpacing: 2, fontWeight: '800' }}>SYSTEM CONTROL</Text>
+                  <Text style={{ color: '#F0F7FF', fontSize: 19, fontWeight: '900', letterSpacing: 1.5, marginTop: 4 }}>NEHA SETTINGS</Text>
+                </View>
+              </View>
+              <View style={{ alignItems: 'center', padding: 24, borderRadius: 20, borderWidth: 1, borderColor: '#31546D', backgroundColor: '#0B131E', marginBottom: 24 }}>
+                <View style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 1.5, borderColor: '#8DDCFF', backgroundColor: '#152C40', alignItems: 'center', justifyContent: 'center' }}>
+                  <Text style={{ color: '#D9F5FF', fontSize: 31, fontWeight: '900' }}>N</Text>
+                </View>
+                <Text style={{ color: '#F1F7FF', fontSize: 24, fontWeight: '900', letterSpacing: 2, marginTop: 14 }}>{nehaReleaseName}</Text>
+                <Text style={{ color: '#82B5D1', fontSize: 9, letterSpacing: 1.5, marginTop: 7 }}>PERSONAL INTELLIGENCE SYSTEM</Text>
+              </View>
+              <Text style={{ color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 10 }}>NEHA INFORMATION</Text>
+              <View style={{ backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 16, marginBottom: 22 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10 }}>
+                  <Text style={{ color: '#7F9AAF', fontSize: 12 }}>Release identity</Text>
+                  <Text style={{ color: '#EAF6FF', fontSize: 12, fontWeight: '800' }}>{nehaReleaseName}</Text>
+                </View>
+                <View style={{ height: 1, backgroundColor: '#24394B' }} />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10 }}>
+                  <Text style={{ color: '#7F9AAF', fontSize: 12 }}>App version</Text>
+                  <Text style={{ color: '#EAF6FF', fontSize: 12, fontWeight: '800' }}>{nehaAppVersion}</Text>
+                </View>
+                <View style={{ height: 1, backgroundColor: '#24394B' }} />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10 }}>
+                  <Text style={{ color: '#7F9AAF', fontSize: 12 }}>Android package</Text>
+                  <Text style={{ color: '#EAF6FF', fontSize: 11, fontWeight: '800', flexShrink: 1, textAlign: 'right' }}>{nehaPackage}</Text>
+                </View>
+              </View>
+              <Text style={{ color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 10 }}>ABOUT NEHA</Text>
+              <View style={{ backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 16, marginBottom: 22 }}>
+                <Text style={{ color: '#B7C9D8', fontSize: 13, lineHeight: 21 }}>Neha is a personal AI assistant connected to its central backend. This page is the information area for release details, capabilities, and future updates.</Text>
+              </View>
+              <Text style={{ color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 10 }}>RELEASE INFORMATION</Text>
+              <View style={{ backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 16 }}>
+                <Text style={{ color: '#B7C9D8', fontSize: 13, lineHeight: 21 }}>This is the first numbered release identity. Future releases will follow Neha 02, Neha 03, and onward. Release notes and additional system information can be added here as features are completed.</Text>
+              </View>
+            </ScrollView>
+          </SafeAreaView>
+        </Modal>
         <Modal visible={loginVisible} transparent animationType="fade" onRequestClose={() => setLoginVisible(false)}>
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.82)', justifyContent: 'center', padding: 24 }}>
             <View style={{ backgroundColor: '#101D2A', borderColor: '#5CBFFF', borderWidth: 1, borderRadius: 18, padding: 20 }}>

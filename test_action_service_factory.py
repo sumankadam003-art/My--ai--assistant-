@@ -67,6 +67,23 @@ class ActionServiceFactoryTests(unittest.TestCase):
                 session_verifier=lambda token: {"id": "owner-1"},
             )
 
+    def test_injected_owner_auth_supplies_identity_without_environment_owner_id(self):
+        class Auth:
+            owner_id = "owner-1"
+
+            @staticmethod
+            def verify_session(token):
+                return {"id": "owner-1"} if token == "valid" else None
+
+        with tempfile.TemporaryDirectory() as directory:
+            service = build_authorized_action_service(
+                self.manager,
+                environ={"NEHA_ACTION_PERMISSIONS": "device.volume"},
+                owner_auth=Auth(),
+                audit_path=str(Path(directory) / "audit.jsonl"),
+            )
+            self.assertEqual(service.list_actions("valid")[0]["name"], "volume up")
+
     def test_factory_builds_owner_authenticated_service(self):
         with tempfile.TemporaryDirectory() as directory:
             service = build_authorized_action_service(

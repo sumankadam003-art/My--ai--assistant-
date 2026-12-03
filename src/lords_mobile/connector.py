@@ -35,12 +35,14 @@ class LordsMobileConnector:
                 "Read current shield expiry and available shield inventory.",
                 required_permissions=("game.lords_mobile.read",),
                 requires_approval=False,
+                input_schema={"type": "object", "properties": {}, "required": [], "additionalProperties": False},
             ),
             AppCapability(
                 self.ACTIVATE_SHIELD,
                 "Attempt to activate one selected shield inventory item.",
                 required_permissions=("game.lords_mobile.activate",),
                 requires_approval=True,
+                input_schema={"type": "object", "properties": {"item_id": {"type": "string", "minLength": 1}}, "required": ["item_id"], "additionalProperties": False},
             ),
         )
 

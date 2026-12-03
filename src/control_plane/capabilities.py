@@ -101,6 +101,7 @@ class UnifiedCapabilityRegistry:
                         required_permissions=tuple(capability["required_permissions"]),
                         risk="unknown",
                         requires_approval=capability["requires_approval"],
+                        input_schema=capability.get("input_schema"),
                     )
                     result.append(descriptor.to_dict())
                     seen.add(canonical_id)
