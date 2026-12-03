@@ -373,8 +373,20 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
+            # Keep liveness separate from chat readiness.
+            checks = {
+                "gateway_initialized": gateway is not None,
+                "chat_orchestrator_initialized": (
+                    request_orchestrator is not None
+                    and callable(getattr(request_orchestrator, "handle", None))
+                ),
+            }
+            ready = all(checks.values())
             self.send_json(200, {
                 "ok": True,
+                "ready": ready,
+                "status": "ready" if ready else "not_ready",
+                "checks": checks,
                 "service": "Neha API",
                 "cloud_memory_configured": is_cloud_memory_configured(),
             })
