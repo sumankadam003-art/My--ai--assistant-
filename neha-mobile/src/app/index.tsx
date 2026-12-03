@@ -37,7 +37,7 @@ export default function HomeScreen() {
   const [loginAnswer, setLoginAnswer] = useState('');
   const [loginError, setLoginError] = useState('');
   const [pendingMessage, setPendingMessage] = useState('');
-  const chatScrollRef = useRef<ScrollView>(null);
+  const chatScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   useEffect(() => {
     let active = true;
