@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { router } from 'expo-router';
 import API_URL, { API_CONFIG_ERROR } from '../apiConfig';
 import {
   Alert, Linking, View, Text, TextInput, TouchableOpacity, ScrollView,
@@ -247,7 +248,7 @@ export default function HomeScreen() {
           </View>
           <TouchableOpacity
             style={s.headerBtn}
-            onPress={() => Alert.alert('Owner session', 'Log out of Neha on this device?', [{ text: 'Cancel', style: 'cancel' }, { text: 'Log out', style: 'destructive', onPress: () => { void logout().then(() => notice('Logged out', 'A fresh login challenge is required before using protected features.')); } }])}
+            onPress={() => router.push('/settings')}
           >
             <Text style={s.headerBtnText}>⚙</Text>
           </TouchableOpacity>
