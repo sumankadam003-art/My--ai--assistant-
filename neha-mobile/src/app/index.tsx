@@ -263,26 +263,6 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
 
-        <View style={s.topTabs}>
-          {[
-            ['◉', 'CHAT'],
-            ['♫', 'VOICE'],
-            ['▦', 'TOOLS'],
-            ['•••', 'MORE'],
-          ].map(([icon, label], i) => (
-            <TouchableOpacity
-              key={label}
-              style={s.tab}
-              onPress={() => i !== 0 && notice(label, `${label} controls will be implemented next.`)}
-              accessibilityRole="button"
-              accessibilityLabel={`${label} tab`}
-            >
-              <Text style={[s.tabIcon, i === 0 && s.tabActive]}>{icon}</Text>
-              <Text style={[s.tabLabel, i === 0 && s.tabLabelActive]}>{label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
         <ScrollView
           ref={chatScrollRef}
           style={s.scroll}
@@ -589,14 +569,4 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   sendText: { color: '#F4FCFF', fontSize: 22 },
-  topTabs: {
-    flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center',
-    paddingHorizontal: 8, paddingVertical: 8, backgroundColor: '#0B111A',
-    borderBottomWidth: 1, borderBottomColor: '#263D50',
-  },
-  tab: { flex: 1, minWidth: 55, alignItems: 'center', paddingVertical: 2 },
-  tabIcon: { color: '#71899E', fontSize: 20, height: 25 },
-  tabActive: { color: '#8DDCFF' },
-  tabLabel: { color: '#71899E', fontSize: 9, marginTop: 3, letterSpacing: 1 },
-  tabLabelActive: { color: '#B9E9FF', fontWeight: '800' },
 });
