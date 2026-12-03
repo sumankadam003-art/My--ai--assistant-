@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import API_URL from '../apiConfig';
+import API_URL, { API_CONFIG_ERROR } from '../apiConfig';
 import {
   Alert, Linking, View, Text, TextInput, TouchableOpacity, ScrollView,
   StyleSheet, StatusBar, KeyboardAvoidingView, Platform, Modal,
@@ -34,27 +34,31 @@ export default function HomeScreen() {
 
   useEffect(() => {
     let active = true;
-
     const checkBackend = async () => {
+      if (API_CONFIG_ERROR) {
+        if (active) setBackendStatus('API CONFIGURATION ERROR');
+        return;
+      }
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
       try {
-        const response = await fetch(`${API_URL}/health`);
-        const data = await response.json();
-
-        if (active) {
-          setBackendStatus(response.ok && data.ok ? 'AI BACKEND ONLINE' : 'BACKEND OFFLINE');
-        }
-      } catch {
-        if (active) setBackendStatus('BACKEND OFFLINE');
+        const response = await fetch(`${API_URL}/health`, { signal: controller.signal });
+        const raw = await response.text();
+        let data: { ok?: boolean; ready?: boolean } | null = null;
+        try { data = JSON.parse(raw); } catch { /* Invalid health payload. */ }
+        if (!active) return;
+        if (!response.ok || !data?.ok) setBackendStatus(`API ERROR · HTTP ${response.status}`);
+        else if (data.ready === true) setBackendStatus('API ONLINE · CHAT ROUTER READY');
+        else setBackendStatus('API ONLINE · CHAT ROUTER NOT READY');
+      } catch (error) {
+        if (active) setBackendStatus(error instanceof Error && error.name === 'AbortError' ? 'API CHECK TIMED OUT' : 'API UNREACHABLE');
+      } finally {
+        clearTimeout(timeout);
       }
     };
-
-    checkBackend();
-    const timer = setInterval(checkBackend, 10000);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
+    void checkBackend();
+    const timer = setInterval(() => { void checkBackend(); }, 10000);
+    return () => { active = false; clearInterval(timer); };
   }, []);
 
 
@@ -136,12 +140,32 @@ export default function HomeScreen() {
     setInput('');
     setMode('THINKING');
     try {
+      if (API_CONFIG_ERROR) throw new Error(API_CONFIG_ERROR);
       const history = messages.slice(-40).map(item => ({
         role: item.from === 'user' ? 'user' : 'assistant',
         content: item.text,
       }));
-      const response = await fetch(`${API_URL}/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ message: value, history }) });
-      const data = await response.json();
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      let response: Response;
+      let rawBody: string;
+      try {
+        response = await fetch(`${API_URL}/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ message: value, history }),
+          signal: controller.signal,
+        });
+        rawBody = await response.text();
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') throw new Error('Neha API request timed out after 30 seconds. Check that the Termux backend is running.');
+        throw new Error(`Cannot reach Neha API at ${API_URL}. Check the Termux server and API address. ${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        clearTimeout(timeout);
+      }
+      let data: { reply?: unknown; error?: unknown; pending_plan?: unknown; launch_url?: unknown } = {};
+      try { data = JSON.parse(rawBody); }
+      catch { throw new Error(`Neha API returned an invalid response (HTTP ${response.status}).`); }
       if (response.status === 401) {
         await logout();
         const challenge = await getChallenge();
@@ -152,8 +176,9 @@ export default function HomeScreen() {
         setLoginError('Your session expired. Sign in again.');
         return;
       }
-      if (!response.ok) throw new Error();
-      setMessages(old => [...old, { id: String(Date.now()) + '-reply', text: String(data.reply), from: 'neha' }]);
+      if (!response.ok) throw new Error(typeof data.error === 'string' ? `Neha API error (HTTP ${response.status}): ${data.error}` : `Neha API error (HTTP ${response.status}).`);
+      if (typeof data.reply !== 'string') throw new Error('Neha API responded, but the reply field was missing or invalid.');
+      setMessages(old => [...old, { id: String(Date.now()) + '-reply', text: data.reply as string, from: 'neha' }]);
       if (data.pending_plan && typeof data.pending_plan.plan_id === 'string' && Array.isArray(data.pending_plan.steps)) {
         const details = data.pending_plan.steps.map((step: { action?: string; arguments?: Record<string, string> }, index: number) =>
           `${index + 1}. ${String(step.action || 'Unknown action')}\n${JSON.stringify(step.arguments || {})}`
@@ -176,8 +201,9 @@ export default function HomeScreen() {
         }
       }
       setMode('ONLINE');
-    } catch {
-      setMessages(old => [...old, { id: String(Date.now()) + '-error', text: 'Could not connect to Neha AI. Check that the API server is running.', from: 'neha' }]);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Unexpected chat request failure.';
+      setMessages(old => [...old, { id: String(Date.now()) + '-error', text: detail, from: 'neha' }]);
       setMode('CONNECTION ERROR');
     }
   }
