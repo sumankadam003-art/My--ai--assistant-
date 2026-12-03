@@ -163,7 +163,7 @@ export default function HomeScreen() {
       } finally {
         clearTimeout(timeout);
       }
-      let data: { reply?: unknown; error?: unknown; pending_plan?: { plan_id?: unknown; steps?: unknown[] }; launch_url?: unknown } = {};
+      let data: { reply?: unknown; error?: unknown; pending_plan?: { plan_id?: string; steps?: Array<{ action?: string; arguments?: Record<string, string> }> }; launch_url?: unknown } = {};
       try { data = JSON.parse(rawBody); }
       catch { throw new Error(`Neha API returned an invalid response (HTTP ${response.status}).`); }
       if (response.status === 401) {
