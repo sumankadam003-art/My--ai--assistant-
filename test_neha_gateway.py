@@ -25,6 +25,11 @@ class NehaGatewayPrivacyTests(unittest.TestCase):
         self.assertNotIn("PRIVATE_OLD_CONVERSATION", seen["prompt"])
         self.assertNotIn("RELEVANT SAVED MEMORIES", seen["prompt"])
         self.assertEqual(seen["history"], [])
+        self.assertIn("slang", seen["prompt"])
+        self.assertIn("mixed-language phrasing", seen["prompt"])
+        self.assertIn("ask one short, specific question", seen["prompt"])
+        self.assertIn("complete usable draft", seen["prompt"])
+        self.assertIn("state uncertainty", seen["prompt"])
 
     def test_gateway_does_not_require_history_to_be_present(self):
         gateway = NehaGateway()
