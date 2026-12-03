@@ -103,6 +103,14 @@ jobs:
       - name: Compile Android app and native accessibility module
         run: cd android && ./gradlew :app:assembleDebug --no-daemon
 
+      - name: Upload installable Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: neha-android-debug-apk
+          path: neha-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
   repository-hygiene:
     name: Repository secret-file guard
     runs-on: ubuntu-latest
