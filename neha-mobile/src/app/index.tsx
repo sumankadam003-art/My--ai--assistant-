@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
 import API_URL, { API_CONFIG_ERROR } from '../apiConfig';
 import Constants from 'expo-constants';
 import {
@@ -20,6 +21,7 @@ const nehaAppVersion = Constants.expoConfig?.version ?? 'Unknown';
 const nehaPackage = Constants.expoConfig?.android?.package ?? 'Unknown';
 
 export default function HomeScreen() {
+  const router = useRouter();
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'welcome',
@@ -241,7 +243,7 @@ export default function HomeScreen() {
       <StatusBar barStyle="light-content" />
       <KeyboardAvoidingView
         style={s.root}
-        behavior="padding"
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={0}
       >
         <View style={s.header}>
@@ -423,6 +425,17 @@ export default function HomeScreen() {
                   <Text style={{ color: '#7F9AAF', fontSize: 12 }}>Android package</Text>
                   <Text style={{ color: '#EAF6FF', fontSize: 11, fontWeight: '800', flexShrink: 1, textAlign: 'right' }}>{nehaPackage}</Text>
                 </View>
+              </View>
+              <Text style={{ color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 10 }}>SYSTEM PAGES</Text>
+              <View style={{ backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 12, marginBottom: 22 }}>
+                <TouchableOpacity onPress={() => { setSettingsVisible(false); router.push('/actions'); }} style={{ paddingVertical: 14, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#24394B' }}>
+                  <Text style={{ color: '#EAF6FF', fontSize: 13, fontWeight: '800' }}>Action control</Text>
+                  <Text style={{ color: '#7F9AAF', fontSize: 11, marginTop: 4 }}>Review available device actions and approvals</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => { setSettingsVisible(false); router.push('/screen-control'); }} style={{ paddingVertical: 14, paddingHorizontal: 8 }}>
+                  <Text style={{ color: '#EAF6FF', fontSize: 13, fontWeight: '800' }}>Screen control</Text>
+                  <Text style={{ color: '#7F9AAF', fontSize: 11, marginTop: 4 }}>Accessibility status and manual screen capture</Text>
+                </TouchableOpacity>
               </View>
               <Text style={{ color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 10 }}>ABOUT NEHA</Text>
               <View style={{ backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 16, marginBottom: 22 }}>
