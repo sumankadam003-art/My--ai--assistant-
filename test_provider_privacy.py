@@ -45,7 +45,7 @@ class ProviderPrivacyTests(unittest.TestCase):
         self.assertIn("Understand intent rather than literal wording", system_text)
         self.assertIn("ask one focused clarification", system_text)
         self.assertIn("state uncertainty", system_text)
-        self.assertIn("created and developed by your owner, Govind Kadam", system_text)
+        self.assertIn("created and developed by your owner, Govind B. Kadam", system_text)
         self.assertIn("did not create or own the Neha project", system_text)
 
     def test_groq_includes_supplied_conversation_history(self):
