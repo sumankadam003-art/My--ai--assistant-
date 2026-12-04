@@ -57,12 +57,15 @@ class RequestOrchestratorTests(unittest.TestCase):
         self.assertEqual(result["steps"], steps)
         self.gateway.ask.assert_not_called()
 
-    def test_planning_error_does_not_fall_back_to_conversation(self):
+    def test_planner_outage_falls_back_to_chat_without_creating_an_action(self):
         self.brain.plan.side_effect = ActionPlanningError("provider failure")
-        result = self.orchestrator.handle("Open YouTube")
-        self.assertEqual(result["route"], "planning_error")
+        result = self.orchestrator.handle("Who created you?")
+        self.assertEqual(result["route"], "conversation_fallback")
+        self.assertEqual(result["reply"], "Conversation answer")
         self.assertEqual(result["steps"], [])
-        self.gateway.ask.assert_not_called()
+        self.gateway.ask.assert_called_once_with(
+            "Who created you?", history=[], user_id=None
+        )
 
     def test_rejects_empty_or_oversized_message(self):
         with self.assertRaises(ValueError):
