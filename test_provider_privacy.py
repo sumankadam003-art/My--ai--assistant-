@@ -38,7 +38,7 @@ class ProviderPrivacyTests(unittest.TestCase):
         sent = json.loads(urlopen.call_args.args[0].data.decode("utf-8"))
         self.assertEqual(answer, "Gemini answer")
         self.assertEqual(len(sent["contents"]), 2)
-        self.assertIn("CURRENT_MESSAGE", sent["contents"][0]["parts"][0]["text"])
+        self.assertIn("CURRENT_MESSAGE", sent["contents"][-1]["parts"][0]["text"])
         self.assertIn("PRIVATE_HISTORY_MARKER", json.dumps(sent))
         self.assertEqual(urlopen.call_args.kwargs["timeout"], gemini_brain.PROVIDER_TIMEOUT_SECONDS)
         system_text = sent["systemInstruction"]["parts"][0]["text"]
