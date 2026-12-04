@@ -80,12 +80,13 @@ export default function HomeScreen() {
         if (!token || API_CONFIG_ERROR) return;
         const response = await fetch(API_URL + '/chat/history', { headers: { Authorization: 'Bearer ' + token } });
         if (!response.ok) throw new Error('Chat history could not be restored.');
-        const data = await response.json();
+        const data: { history?: Array<{ role?: string; content?: string }> } = await response.json();
         if (!active) return;
         if (Array.isArray(data.history) && data.history.length > 0) {
           const restored: Message[] = data.history
-            .filter((item: any) => item && (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string')
-            .map((item: any, index: number) => ({ id: 'restored-' + index, text: item.content, from: item.role === 'user' ? 'user' : 'neha' }));
+            .filter((item): item is { role: 'user' | 'assistant'; content: string } =>
+              (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string')
+            .map((item, index) => ({ id: 'restored-' + index, text: item.content, from: item.role === 'user' ? 'user' : 'neha' }));
           if (restored.length > 0) setMessages(restored);
         }
       } catch {
