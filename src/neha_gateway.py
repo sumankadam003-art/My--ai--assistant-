@@ -57,9 +57,11 @@ class NehaGateway:
                     raise ValueError("Provider returned an empty or invalid response.")
                 return answer.strip()
             except Exception as error:
-                print(
-                    f"Neha: {name} failed "
-                    f"({type(error).__name__}); trying the next provider."
+                logger.warning(
+                    "%s provider failed (%s): %s; trying the next provider.",
+                    name,
+                    type(error).__name__,
+                    error,
                 )
 
         return (
