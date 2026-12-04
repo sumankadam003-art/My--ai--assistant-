@@ -23,12 +23,12 @@ def ask_gemini(prompt, history=None):
     if history is not None:
         if not isinstance(history, list):
             raise ValueError("History must be a list.")
-        for item in history[-20:]:
+        for item in history[-10:]:
             if (isinstance(item, dict) and item.get("role") in ("user", "assistant")
                     and isinstance(item.get("content"), str) and item["content"].strip()):
                 safe_history.append({
                     "role": "user" if item["role"] == "user" else "model",
-                    "parts": [{"text": item["content"].strip()[:4000]}],
+                    "parts": [{"text": item["content"].strip()[:1500]}],
                 })
 
     env = {}
