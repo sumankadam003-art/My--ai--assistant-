@@ -8,6 +8,7 @@ from pathlib import Path
 KEY_FILE = Path.home() / ".config/neha-assistant/.env"
 MAX_RESPONSE_BYTES = 1_048_576
 MAX_PROMPT_CHARS = 20_000
+PROVIDER_TIMEOUT_SECONDS = 20
 
 
 def ask_groq(prompt, history=None):
@@ -67,7 +68,7 @@ def ask_groq(prompt, history=None):
     )
 
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=PROVIDER_TIMEOUT_SECONDS) as response:
             response_body = response.read(MAX_RESPONSE_BYTES + 1)
             if len(response_body) > MAX_RESPONSE_BYTES:
                 raise RuntimeError("Groq response exceeded the 1 MB size limit.")
