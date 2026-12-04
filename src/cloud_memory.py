@@ -114,7 +114,7 @@ def load_cloud_memories(user_id, limit=100):
                 "order": "created_at.desc",
                 "limit": max(1, min(int(limit), 500)),
             },
-            timeout=15,
+            timeout=5,
         )
         if response.status_code != 200:
             return None
