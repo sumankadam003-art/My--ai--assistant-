@@ -56,7 +56,13 @@ def find_cloud_memory(user_id, memory):
             return None
         if not data:
             return False
-        return len(data) == 1 and isinstance(data[0], dict) and data[0].get("id") is not None
+        if (
+            len(data) != 1
+            or not isinstance(data[0], dict)
+            or data[0].get("id") is None
+        ):
+            return None
+        return True
     except (httpx.HTTPError, ValueError, TypeError):
         return None
 
