@@ -155,7 +155,7 @@ export default function HomeScreen() {
         content: item.text,
       }));
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 30000);
+      const timeout = setTimeout(() => controller.abort(), 50000);
       let response: Response;
       let rawBody: string;
       try {
