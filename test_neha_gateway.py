@@ -30,6 +30,9 @@ class NehaGatewayPrivacyTests(unittest.TestCase):
         self.assertIn("ask one short, specific question", seen["prompt"])
         self.assertIn("complete usable draft", seen["prompt"])
         self.assertIn("state uncertainty", seen["prompt"])
+        self.assertIn("created and developed by the user", seen["prompt"])
+        self.assertIn("not the creator or owner of the Neha project", seen["prompt"])
+        self.assertIn("underlying AI models", seen["prompt"])
 
     def test_gateway_does_not_require_history_to_be_present(self):
         gateway = NehaGateway()
