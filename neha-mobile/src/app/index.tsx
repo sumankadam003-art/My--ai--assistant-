@@ -214,7 +214,7 @@ export default function HomeScreen() {
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Unexpected chat request failure.';
       setMessages(old => [...old, { id: String(Date.now()) + '-error', text: detail, from: 'neha' }]);
-      setMode('CONNECTION ERROR');
+      setMode('CHAT ERROR');
     }
   }
 
