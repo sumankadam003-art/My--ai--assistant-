@@ -167,7 +167,7 @@ export default function HomeScreen() {
         });
         rawBody = await response.text();
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') throw new Error('Neha API request timed out after 30 seconds. Check that the Termux backend is running.');
+        if (error instanceof Error && error.name === 'AbortError') throw new Error('Neha API request timed out after 50 seconds. Check that the Termux backend is running.');
         throw new Error(`Cannot reach Neha API at ${API_URL}. Check the Termux server and API address. ${error instanceof Error ? error.message : String(error)}`);
       } finally {
         clearTimeout(timeout);
