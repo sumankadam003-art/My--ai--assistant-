@@ -4,11 +4,10 @@ The saved chat transcript is not the model context. This module selects a small,
 recent-and-relevant subset for reasoning without deleting the stored transcript.
 """
 import re
-from collections import Counter
 
-MAX_CONTEXT_MESSAGES = 12
+MAX_CONTEXT_MESSAGES = 10
 RECENT_MESSAGES = 8
-MAX_RELEVANT_OLDER_MESSAGES = 4
+MAX_RELEVANT_OLDER_MESSAGES = 2
 MAX_CONTEXT_CHARS = 9000
 MAX_MESSAGE_CHARS = 1800
 MAX_RELEVANT_MEMORIES = 6
