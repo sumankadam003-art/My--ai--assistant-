@@ -153,7 +153,7 @@ class ActionBrainTests(unittest.TestCase):
         self.assertIn("synonyms", prompt)
         self.assertIn("use supplied recent conversation turns", prompt)
         self.assertIn("ask a concise clarification", prompt)
-        self.assertIn("Open YouTube", prompt)
+        self.assertIn("open youtube", prompt)
         self.assertIn("do not fabricate a link", prompt)
         self.assertIn("capability is not available yet", prompt)
 
