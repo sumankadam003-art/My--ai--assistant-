@@ -36,6 +36,23 @@ class NehaGatewayPrivacyTests(unittest.TestCase):
         gateway.providers = [("fake", lambda prompt, history: "OK")]
         self.assertEqual(gateway.ask("Hello"), "OK")
 
+    def test_gateway_logs_provider_reason_and_uses_fallback(self):
+        gateway = NehaGateway()
+
+        def primary(prompt, history):
+            raise RuntimeError("Gemini API returned HTTP status 404.")
+
+        gateway.providers = [
+            ("gemini", primary),
+            ("groq", lambda prompt, history: "Fallback answer"),
+        ]
+
+        with self.assertLogs("src.neha_gateway", level="WARNING") as captured:
+            answer = gateway.ask("Hello")
+
+        self.assertEqual(answer, "Fallback answer")
+        self.assertIn("HTTP status 404", "\n".join(captured.output))
+
 
 if __name__ == "__main__":
     unittest.main()
