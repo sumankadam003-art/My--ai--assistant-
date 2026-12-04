@@ -30,7 +30,7 @@ class NehaGatewayPrivacyTests(unittest.TestCase):
         self.assertIn("ask one short, specific question", seen["prompt"])
         self.assertIn("complete usable draft", seen["prompt"])
         self.assertIn("state uncertainty", seen["prompt"])
-        self.assertIn("created and developed by your owner, Govind Kadam", seen["prompt"])
+        self.assertIn("created and developed by your owner, Govind B. Kadam", seen["prompt"])
         self.assertIn("did not create or own the Neha project", seen["prompt"])
         self.assertIn("underlying AI models", seen["prompt"])
 
