@@ -10,6 +10,7 @@ MODEL = "gemini-3.8-flash"
 
 MAX_RESPONSE_BYTES = 1_048_576
 MAX_PROMPT_CHARS = 20_000
+PROVIDER_TIMEOUT_SECONDS = 20
 
 
 def ask_gemini(prompt, history=None):
@@ -73,7 +74,7 @@ def ask_gemini(prompt, history=None):
         raise RuntimeError("Could not prepare the Gemini API request.") from None
 
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=PROVIDER_TIMEOUT_SECONDS) as response:
             response_body = response.read(MAX_RESPONSE_BYTES + 1)
             if len(response_body) > MAX_RESPONSE_BYTES:
                 raise RuntimeError("Gemini response exceeded the 1 MB size limit.")
