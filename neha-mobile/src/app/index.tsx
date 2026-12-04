@@ -267,10 +267,31 @@ export default function HomeScreen() {
   async function submitLogin() {
     try {
       await login(challengeId, loginAnswer);
+      const token = await getAccessToken();
+      if (token && !API_CONFIG_ERROR) {
+        try {
+          const response = await fetch(API_URL + '/chat/history', {
+            headers: { Authorization: 'Bearer ' + token },
+          });
+          if (response.ok) {
+            const data: { history?: Array<{ role?: string; content?: string }> } = await response.json();
+            if (Array.isArray(data.history)) {
+              const restored: Message[] = data.history
+                .filter((item): item is { role: 'user' | 'assistant'; content: string } =>
+                  (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string')
+                .map((item, index) => ({ id: 'restored-' + index, text: item.content, from: item.role === 'user' ? 'user' : 'neha' }));
+              if (restored.length > 0) setMessages(restored);
+            }
+          }
+        } catch {
+          // Login remains valid even if history cannot be restored.
+        }
+      }
+      setHistoryReady(true);
       setLoginVisible(false);
       setLoginError('');
-      setInput('');
-      void sendMessage(pendingMessage);
+      setInput(pendingMessage);
+      setPendingMessage('');
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : 'Login failed.');
     }
