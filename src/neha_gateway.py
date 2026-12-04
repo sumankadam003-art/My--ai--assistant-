@@ -1,5 +1,12 @@
 import logging
 
+try:
+    from .cloud_memory import load_cloud_memories, is_configured as is_cloud_memory_configured
+    from .conversation_context import select_relevant_memories, format_memory_context
+except ImportError:
+    from cloud_memory import load_cloud_memories, is_configured as is_cloud_memory_configured
+    from conversation_context import select_relevant_memories, format_memory_context
+
 from groq_brain import ask_groq
 from gemini_brain import ask_gemini
 
@@ -35,8 +42,17 @@ class NehaGateway:
                 and item["content"].strip()
             ][-40:]
 
-        # Only recent turns explicitly supplied by the signed-in client are shared.
-        # Saved memories and unrelated local data are never exported.
+        # Fetch saved memories only for the configured owner; include relevant entries only.
+        memory_context = ""
+        if user_id and is_cloud_memory_configured():
+            try:
+                saved = load_cloud_memories(user_id, limit=100)
+                relevant = select_relevant_memories(prompt, saved or [])
+                memory_context = format_memory_context(relevant)
+            except Exception as error:
+                logger.warning("Saved-memory retrieval unavailable (%s).", type(error).__name__)
+
+        # Only bounded, relevant context is shared with remote providers.
         shared_prompt = (
             "NEHA IDENTITY FACTS (use naturally; do not recite this block):\n"
             "You are Neha, a personal AI assistant created and developed by your owner, Govind B. Kadam. Govind is your creator and project owner. Gemini, Groq, OpenAI, and Google may provide underlying AI models or infrastructure you use; they did not create or own the Neha project. Answer identity questions directly and briefly, in fresh natural wording that fits the exact question. If asked for your creator's name, say Govind B. Kadam. Do not repeat the same canned paragraph, over-explain provider details unless asked, or sound like you are reading instructions. Never claim consciousness or human feelings.\n"
