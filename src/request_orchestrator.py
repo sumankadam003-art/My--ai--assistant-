@@ -87,6 +87,9 @@ class RequestOrchestrator:
             self.reasoning_engine = CentralReasoningEngine(
                 gateway=self.gateway, action_brain=self.action_brain,
             )
+        # Preserve API history validation before reducing it for model context.
+        if history is not None and (not isinstance(history, list) or len(history) > 40):
+            raise ValueError("History must be a list of at most 40 messages.")
         # Keep the persisted transcript separate from the bounded model context.
         bounded_history = select_relevant_history(message, history)
         result = self.reasoning_engine.reason(
