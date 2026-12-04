@@ -47,7 +47,7 @@ def find_cloud_memory(user_id, memory):
                 "memory": f"eq.{memory.strip()}",
                 "limit": 1,
             },
-            timeout=15,
+            timeout=5,
         )
         if response.status_code != 200:
             return None
