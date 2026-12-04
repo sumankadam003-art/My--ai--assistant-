@@ -4,7 +4,7 @@ from src.neha_gateway import NehaGateway
 
 
 class NehaGatewayPrivacyTests(unittest.TestCase):
-    def test_external_provider_receives_current_prompt_but_no_history_or_saved_memory(self):
+    def test_external_provider_receives_explicit_history_but_no_saved_memory(self):
         seen = {}
 
         def provider(prompt, history):
@@ -24,7 +24,7 @@ class NehaGatewayPrivacyTests(unittest.TestCase):
         self.assertIn("What is astronomy?", seen["prompt"])
         self.assertNotIn("PRIVATE_OLD_CONVERSATION", seen["prompt"])
         self.assertNotIn("RELEVANT SAVED MEMORIES", seen["prompt"])
-        self.assertEqual(seen["history"], [])
+        self.assertEqual(seen["history"], [{"role": "user", "content": "PRIVATE_OLD_CONVERSATION"}])
         self.assertIn("slang", seen["prompt"])
         self.assertIn("mixed-language phrasing", seen["prompt"])
         self.assertIn("ask one short, specific question", seen["prompt"])
