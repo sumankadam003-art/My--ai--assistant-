@@ -40,6 +40,7 @@ class ProviderPrivacyTests(unittest.TestCase):
         self.assertEqual(len(sent["contents"]), 1)
         self.assertIn("CURRENT_MESSAGE", sent["contents"][0]["parts"][0]["text"])
         self.assertNotIn("PRIVATE_HISTORY_MARKER", json.dumps(sent))
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], gemini_brain.PROVIDER_TIMEOUT_SECONDS)
         system_text = sent["messages"][0]["content"]
         self.assertIn("Understand intent rather than literal wording", system_text)
         self.assertIn("ask one focused clarification", system_text)
@@ -66,6 +67,7 @@ class ProviderPrivacyTests(unittest.TestCase):
         self.assertEqual(len(sent["messages"]), 2)
         self.assertIn("CURRENT_MESSAGE", sent["messages"][-1]["content"])
         self.assertNotIn("PRIVATE_HISTORY_MARKER", json.dumps(sent))
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], groq_brain.PROVIDER_TIMEOUT_SECONDS)
 
 
 if __name__ == "__main__":
