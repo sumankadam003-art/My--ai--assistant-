@@ -25,6 +25,25 @@ class RequestOrchestratorTests(unittest.TestCase):
             "Explain gravity", history=history, user_id="owner-1"
         )
 
+    def test_context_selection_keeps_recent_and_relevant_older_messages(self):
+        self.brain.plan.return_value = {
+            "status": "not_action", "message": "Not an action",
+            "steps": [], "missing_fields": [],
+        }
+        history = [
+            {"role": "user", "content": "Neha project uses Supabase cloud memory."},
+            {"role": "assistant", "content": "Supabase stores selected Neha memories."},
+        ] + [
+            {"role": "user", "content": f"Unrelated recent topic {i}"}
+            for i in range(10)
+        ]
+        self.orchestrator.handle("How does Neha use Supabase memory?", history)
+        passed = self.gateway.ask.call_args.kwargs["history"]
+        text = " ".join(item["content"] for item in passed)
+        self.assertIn("Neha project uses Supabase", text)
+        self.assertIn("Unrelated recent topic 9", text)
+        self.assertLessEqual(len(passed), 10)
+
     def test_unsupported_action_returns_honest_message_without_gateway(self):
         self.brain.plan.return_value = {
             "status": "unsupported", "message": "That capability is not available yet.",
