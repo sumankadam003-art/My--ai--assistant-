@@ -22,6 +22,7 @@ const nehaPackage = Constants.expoConfig?.android?.package ?? 'Unknown';
 
 export default function HomeScreen() {
   const router = useRouter();
+  const [historyReady, setHistoryReady] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'welcome',
@@ -71,6 +72,50 @@ export default function HomeScreen() {
   }, []);
 
 
+  useEffect(() => {
+    let active = true;
+    const restoreHistory = async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token || API_CONFIG_ERROR) return;
+        const response = await fetch(API_URL + '/chat/history', { headers: { Authorization: 'Bearer ' + token } });
+        if (!response.ok) throw new Error('Chat history could not be restored.');
+        const data = await response.json();
+        if (!active) return;
+        if (Array.isArray(data.history) && data.history.length > 0) {
+          const restored: Message[] = data.history
+            .filter((item: any) => item && (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string')
+            .map((item: any, index: number) => ({ id: 'restored-' + index, text: item.content, from: item.role === 'user' ? 'user' : 'neha' }));
+          if (restored.length > 0) setMessages(restored);
+        }
+      } catch {
+        // Keep the current session usable if history restoration is unavailable.
+      } finally {
+        if (active) setHistoryReady(true);
+      }
+    };
+    void restoreHistory();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!historyReady || messages.length === 0) return;
+    const timer = setTimeout(async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) return;
+        const history = messages.slice(-40).map(item => ({ role: item.from === 'user' ? 'user' : 'assistant', content: item.text.slice(0, 4000) }));
+        await fetch(API_URL + '/chat/history', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ history }),
+        });
+      } catch {
+        // A later message change retries the save.
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [messages, historyReady]);
   async function approveChatPlan(planId: string) {
     const token = await getAccessToken();
     if (!token) {
