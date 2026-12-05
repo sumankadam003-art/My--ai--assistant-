@@ -72,6 +72,22 @@ class ConversationContextTests(unittest.TestCase):
         self.assertEqual(len(selected), 2)
         self.assertIn("RELEVANT SAVED USER MEMORIES", format_memory_context(selected))
 
+    def test_broad_memory_request_excludes_internal_test_records(self):
+        memories = [
+            {"memory": "User is building Neha AI.", "category": "project"},
+            {"memory": "Neha cloud connection test 123", "category": "connection_test"},
+            {"memory": "The secret test colour is violet 456", "category": "recall_test"},
+            {"memory": "User prefers concise answers.", "category": "preference"},
+            {"memory": "Internal debug trace", "category": "debug"},
+        ]
+        selected = select_relevant_memories("What do you remember about me?", memories)
+        contents = " ".join(item["memory"] for item in selected)
+        self.assertIn("User is building Neha AI.", contents)
+        self.assertIn("User prefers concise answers.", contents)
+        self.assertNotIn("connection test", contents.lower())
+        self.assertNotIn("violet", contents.lower())
+        self.assertNotIn("debug trace", contents.lower())
+
 
 if __name__ == "__main__":
     unittest.main()
