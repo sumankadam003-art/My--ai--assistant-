@@ -18,6 +18,16 @@ class ConversationContextTests(unittest.TestCase):
         self.assertLessEqual(len(selected), MAX_CONTEXT_MESSAGES)
         self.assertEqual(selected[-1]["content"], "Old unrelated topic number 29")
 
+    def test_preserves_newest_messages_when_history_exceeds_character_budget(self):
+        history = [
+            {"role": "user", "content": "x" * 1800}
+            for _ in range(8)
+        ]
+        selected = select_relevant_history("new request", history)
+        self.assertLessEqual(sum(len(item["content"]) for item in selected), 9000)
+        self.assertEqual(selected[-1]["content"], history[-1]["content"])
+        self.assertGreaterEqual(len(selected), 1)
+
     def test_retrieves_older_relevant_exchange(self):
         history = [
             {"role": "user", "content": "My project is named Neha and uses Supabase cloud memory."},
