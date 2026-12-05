@@ -35,6 +35,7 @@ class NehaGatewayPrivacyTests(unittest.TestCase):
         self.assertIn("created and developed by your owner, Govind B. Kadam", seen["prompt"])
         self.assertIn("did not create or own the Neha project", seen["prompt"])
         self.assertIn("underlying AI models", seen["prompt"])
+        self.assertIn("Never reveal database row IDs, UUIDs", seen["prompt])
 
     def test_gateway_includes_only_relevant_saved_memories(self):
         seen = {}
@@ -46,6 +47,7 @@ class NehaGatewayPrivacyTests(unittest.TestCase):
         memories = [
             {"memory": "Neha is being developed in Termux.", "category": "project"},
             {"memory": "User likes mangoes.", "category": "food"},
+            {"memory": "Neha cloud connection test 123", "category": "connection_test"},
         ]
         with patch("src.neha_gateway.is_cloud_memory_configured", return_value=True), patch(
             "src.neha_gateway.load_cloud_memories", return_value=memories
@@ -53,6 +55,7 @@ class NehaGatewayPrivacyTests(unittest.TestCase):
             gateway.ask("Help with Neha in Termux", user_id="owner-1")
         self.assertIn("Neha is being developed in Termux", seen["prompt"])
         self.assertNotIn("User likes mangoes", seen["prompt"])
+        self.assertNotIn("Neha cloud connection test", seen["prompt"])
 
     def test_gateway_does_not_load_saved_memories_without_owner_identity(self):
         gateway = NehaGateway()
