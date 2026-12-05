@@ -54,6 +54,15 @@ class NehaGatewayPrivacyTests(unittest.TestCase):
         self.assertIn("Neha is being developed in Termux", seen["prompt"])
         self.assertNotIn("User likes mangoes", seen["prompt"])
 
+    def test_gateway_does_not_load_saved_memories_without_owner_identity(self):
+        gateway = NehaGateway()
+        gateway.providers = [("fake", lambda prompt, history: "OK")]
+        with patch("src.neha_gateway.is_cloud_memory_configured", return_value=True), patch(
+            "src.neha_gateway.load_cloud_memories"
+        ) as load_memories:
+            self.assertEqual(gateway.ask("Hello"), "OK")
+        load_memories.assert_not_called()
+
     def test_gateway_does_not_require_history_to_be_present(self):
         gateway = NehaGateway()
         gateway.providers = [("fake", lambda prompt, history: "OK")]
