@@ -84,13 +84,15 @@ class CentralReasoningTests(unittest.TestCase):
         self.assertEqual(result.task.steps, ())
 
     def test_planner_failure_does_not_fall_back_to_chat(self):
+        gateway = FakeGateway()
         engine = CentralReasoningEngine(
-            gateway=FakeGateway(),
+            gateway=gateway,
             action_brain=FakeActionBrain(error=RuntimeError("provider down")),
         )
         result = engine.reason("Do something")
         self.assertEqual(result.task.status, TaskStatus.FAILED)
         self.assertEqual(result.task.route, "planning_error")
+        self.assertEqual(gateway.calls, [])
 
     def test_invalid_step_fails_closed(self):
         engine = self.make_engine({
