@@ -133,24 +133,15 @@ class CentralReasoningEngine:
         try:
             proposed = self.action_brain.plan(request, history=safe_history)
         except Exception:
-            # Planner outages must not disable ordinary conversation. The
-            # conversation gateway cannot execute tools; therefore this
-            # fallback can answer or explain, but can never create an action
-            # plan or bypass owner approval.
-            try:
-                reply = str(self.gateway.ask(request, history=safe_history, user_id=user_id))
-                if not reply.strip():
-                    raise ValueError("Conversation gateway returned an empty reply.")
-                task = self._task(
-                    request, "conversation_fallback", TaskStatus.COMPLETED, reply,
-                )
-                return ReasoningResult(reply, task)
-            except Exception:
-                reply = "My action-planning service is temporarily unavailable, and I couldn't reach my conversation provider either. No action was performed."
-                task = self._task(
-                    request, "planning_error", TaskStatus.FAILED, reply,
-                )
-                return ReasoningResult(reply, task)
+            # Fail closed when the planner is unavailable. Without a reliable
+            # classification, treating the request as ordinary conversation
+            # could hide a failed action request or imply it was handled.
+            # Do not send the request to the conversation gateway as fallback.
+            reply = "My action-planning service is temporarily unavailable. I couldn't safely classify this request, and no action was performed."
+            task = self._task(
+                request, "planning_error", TaskStatus.FAILED, reply,
+            )
+            return ReasoningResult(reply, task)
 
         if not isinstance(proposed, dict):
             task = self._task(
