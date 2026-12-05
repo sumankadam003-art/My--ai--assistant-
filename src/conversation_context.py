@@ -26,6 +26,16 @@ _BROAD_MEMORY_INTENT = {
     "remember", "memory", "memories", "aboutme", "preferences", "myself",
     "personal", "profile",
 }
+# Operational diagnostics are not user profile memories and must never enter
+# model context, including when the user asks for a broad memory summary.
+_INTERNAL_MEMORY_CATEGORIES = {
+    "test", "internal", "debug", "diagnostic", "connection_test",
+    "recall_test", "connection-test", "recall-test",
+}
+_INTERNAL_MEMORY_TEXT = re.compile(
+    r"\\b(?:secret\\s+test\\s+colou?r|connection[- ]test|recall[- ]test)\\b",
+    re.IGNORECASE,
+)
 
 
 def _tokens(value):
@@ -129,8 +139,19 @@ def select_relevant_history(message, history):
     combined.sort(key=lambda pair: pair[0])
     return [item for _, item in combined][-MAX_CONTEXT_MESSAGES:]
 
+
+def _is_internal_memory(item):
+    category = item.get("category", "")
+    normalized_category = re.sub(r"[^a-z0-9_-]", "", str(category).lower())
+    memory = item.get("memory", "")
+    return (
+        normalized_category in _INTERNAL_MEMORY_CATEGORIES
+        or bool(_INTERNAL_MEMORY_TEXT.search(memory))
+    )
+
+
 def select_relevant_memories(message, memories, limit=MAX_RELEVANT_MEMORIES):
-    """Select explicitly saved memories by lexical relevance; never auto-save chat."""
+    """Select relevant user memories, excluding operational/test records."""
     if not isinstance(memories, list):
         return []
     query_tokens = _tokens(message)
@@ -138,7 +159,11 @@ def select_relevant_memories(message, memories, limit=MAX_RELEVANT_MEMORIES):
     broad_request = any(term in normalized_query for term in _BROAD_MEMORY_INTENT)
     candidates = []
     for index, item in enumerate(memories):
-        if not isinstance(item, dict) or not isinstance(item.get("memory"), str):
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("memory"), str)
+            or _is_internal_memory(item)
+        ):
             continue
         memory = item["memory"].strip()
         if not memory:
