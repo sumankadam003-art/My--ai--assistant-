@@ -65,62 +65,69 @@ def sanitize_history(history):
 
 
 def select_relevant_history(message, history):
-    """Keep the latest turns plus older exchanges that match the current request."""
+    """Keep the newest turns and a tiny set of older, lexically relevant exchanges."""
     safe = sanitize_history(history)
-    if len(safe) <= RECENT_MESSAGES:
-        return safe[-MAX_CONTEXT_MESSAGES:]
+    if not safe:
+        return []
 
-    recent_start = max(0, len(safe) - RECENT_MESSAGES)
-    recent = list(enumerate(safe[recent_start:], start=recent_start))
-    older = safe[:recent_start]
     query_tokens = _tokens(message)
+    recent_start = max(0, len(safe) - RECENT_MESSAGES)
 
-    # Group older messages into user/assistant exchanges so context is not orphaned.
+    # Reserve the character budget for the newest messages first. A long old
+    # message must never crowd out the most recent turn.
+    recent = []
+    used_chars = 0
+    for item in reversed(safe[recent_start:]):
+        content = item["content"]
+        if len(recent) >= MAX_CONTEXT_MESSAGES or used_chars + len(content) > MAX_CONTEXT_CHARS:
+            continue
+        recent.append(item)
+        used_chars += len(content)
+    recent.reverse()
+
+    if recent_start == 0:
+        return recent
+
+    # Group older user/assistant messages into exchanges and retain original
+    # indices so duplicate message contents cannot accidentally be selected.
+    older = safe[:recent_start]
     exchanges = []
     index = 0
     while index < len(older):
-        pair = [older[index]]
-        if older[index]["role"] == "user" and index + 1 < len(older) and older[index + 1]["role"] == "assistant":
-            pair.append(older[index + 1])
+        pair = [(index, older[index])]
+        if (
+            older[index]["role"] == "user"
+            and index + 1 < len(older)
+            and older[index + 1]["role"] == "assistant"
+        ):
+            pair.append((index + 1, older[index + 1]))
             index += 1
         exchanges.append(pair)
         index += 1
 
     ranked = []
     for exchange in exchanges:
-        combined = " ".join(item["content"] for item in exchange)
-        score = _relevance(query_tokens, combined)
+        combined_text = " ".join(item["content"] for _, item in exchange)
+        score = _relevance(query_tokens, combined_text)
         if score > 0:
             ranked.append((score, exchange))
     ranked.sort(key=lambda item: item[0], reverse=True)
 
-    selected = []
-    selected_chars = sum(len(item["content"]) for _, item in recent)
+    selected_older = []
     for _, exchange in ranked:
-        if len(selected) + len(exchange) > MAX_RELEVANT_OLDER_MESSAGES:
+        if len(selected_older) + len(exchange) > MAX_RELEVANT_OLDER_MESSAGES:
             continue
-        cost = sum(len(item["content"]) for item in exchange)
-        if selected_chars + cost > MAX_CONTEXT_CHARS:
+        cost = sum(len(item["content"]) for _, item in exchange)
+        if used_chars + cost > MAX_CONTEXT_CHARS:
             continue
-        selected.extend(exchange)
-        selected_chars += cost
+        selected_older.extend(exchange)
+        used_chars += cost
 
-    combined = recent + [
-        (idx, item)
-        for idx, item in enumerate(safe[:recent_start])
-        if item in selected
+    combined = selected_older + [
+        (recent_start + offset, item) for offset, item in enumerate(recent)
     ]
     combined.sort(key=lambda pair: pair[0])
-    result = []
-    used_chars = 0
-    for _, item in combined:
-        content = item["content"]
-        if used_chars + len(content) > MAX_CONTEXT_CHARS:
-            continue
-        result.append(item)
-        used_chars += len(content)
-    return result[-MAX_CONTEXT_MESSAGES:]
-
+    return [item for _, item in combined][-MAX_CONTEXT_MESSAGES:]
 
 def select_relevant_memories(message, memories, limit=MAX_RELEVANT_MEMORIES):
     """Select explicitly saved memories by lexical relevance; never auto-save chat."""
