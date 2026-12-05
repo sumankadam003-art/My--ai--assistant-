@@ -35,7 +35,7 @@ class NehaGatewayPrivacyTests(unittest.TestCase):
         self.assertIn("created and developed by your owner, Govind B. Kadam", seen["prompt"])
         self.assertIn("did not create or own the Neha project", seen["prompt"])
         self.assertIn("underlying AI models", seen["prompt"])
-        self.assertIn("Never reveal database row IDs, UUIDs", seen["prompt])
+        self.assertIn("Never reveal database row IDs, UUIDs", seen["prompt"])
 
     def test_gateway_includes_only_relevant_saved_memories(self):
         seen = {}
