@@ -33,7 +33,7 @@ _INTERNAL_MEMORY_CATEGORIES = {
     "recall_test", "connection-test", "recall-test",
 }
 _INTERNAL_MEMORY_TEXT = re.compile(
-    r"\\b(?:secret\\s+test\\s+colou?r|connection[- ]test|recall[- ]test)\\b",
+    r"\b(?:secret\s+test\s+colou?r|connection[- ]test|recall[- ]test)\b",
     re.IGNORECASE,
 )
 
