@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 try:
     from .neha_gateway import NehaGateway
     from .request_orchestrator import RequestOrchestrator
+    from . import chat_history
     from .cloud_memory import (
         NEHA_CLOUD_OWNER_ID, save_cloud_memory, load_cloud_memories,
         is_configured as is_cloud_memory_configured,
@@ -26,6 +27,7 @@ try:
 except ImportError:
     from neha_gateway import NehaGateway
     from request_orchestrator import RequestOrchestrator
+    import chat_history
     from cloud_memory import (
         NEHA_CLOUD_OWNER_ID, save_cloud_memory, load_cloud_memories,
         is_configured as is_cloud_memory_configured,
@@ -338,14 +340,21 @@ def get_action_service():
 class NehaAPIHandler(BaseHTTPRequestHandler):
     def send_json(self, status, data):
         body = json.dumps(data).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "http://localhost:8081")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Access-Control-Allow-Origin", "http://localhost:8081")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # The mobile client may cancel a timed-out request. Its socket is
+            # already gone, so attempting to send a second error response only
+            # creates another BrokenPipeError.
+            return False
+        return True
 
     def access_token(self):
         header = self.headers.get("Authorization", "")
@@ -372,6 +381,16 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
         self.send_json(200, {"ok": True})
 
     def do_GET(self):
+        if self.path == "/chat/history":
+            try:
+                owner_auth.verify_session(self.access_token())
+                history = chat_history.load_history()
+                self.send_json(200, {"success": True, "history": history})
+            except AuthorizationError:
+                self.send_json(401, {"success": False, "error": "Login required"})
+            except Exception:
+                self.send_json(500, {"success": False, "error": "Chat history could not be loaded"})
+            return
         if self.path == "/health":
             # Keep liveness separate from chat readiness.
             checks = {
@@ -446,7 +465,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             self.send_json(200 if revoked else 401, {"success": bool(revoked)})
             return
         allowed = (
-            "/chat", "/chat/approve", "/chat/cancel", "/memory/save", "/memory/load",
+            "/chat", "/chat/approve", "/chat/cancel", "/chat/history", "/memory/save", "/memory/load",
             "/actions/approve", "/actions/execute",
             "/connectors/connect", "/connectors/disconnect",
             "/connectors/approve", "/connectors/execute", "/screen/analyse",
@@ -656,6 +675,23 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     return
                 _pending_chat_plans.pop(owner_id, None)
             self.send_json(200, {"success": True, "cancelled": True})
+            return
+
+        if self.path == "/chat/history":
+            history = payload.get("history")
+            if not isinstance(history, list) or len(history) > 40:
+                self.send_json(400, {"success": False, "error": "History must be a list of at most 40 messages"})
+                return
+            safe_history = []
+            for item in history:
+                if (isinstance(item, dict) and item.get("role") in ("user", "assistant")
+                        and isinstance(item.get("content"), str) and item["content"].strip()
+                        and len(item["content"]) <= 4000):
+                    safe_history.append({"role": item["role"], "content": item["content"]})
+            if not chat_history.save_history(safe_history):
+                self.send_json(500, {"success": False, "error": "Chat history could not be saved"})
+                return
+            self.send_json(200, {"success": True})
             return
 
         if self.path == "/memory/save":

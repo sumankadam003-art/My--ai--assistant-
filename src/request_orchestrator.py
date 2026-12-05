@@ -3,12 +3,14 @@
 This layer routes requests only. It does not execute tools or issue approvals.
 """
 try:
+    from .conversation_context import select_relevant_history
     from .action_brain import ActionBrain, ActionPlanningError
     from .neha_gateway import NehaGateway
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.reasoning import CentralReasoningEngine
     from .control_plane.capabilities import UnifiedCapabilityRegistry
 except ImportError:
+    from conversation_context import select_relevant_history
     from action_brain import ActionBrain, ActionPlanningError
     from neha_gateway import NehaGateway
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
@@ -85,8 +87,13 @@ class RequestOrchestrator:
             self.reasoning_engine = CentralReasoningEngine(
                 gateway=self.gateway, action_brain=self.action_brain,
             )
+        # Preserve API history validation before reducing it for model context.
+        if history is not None and (not isinstance(history, list) or len(history) > 40):
+            raise ValueError("History must be a list of at most 40 messages.")
+        # Keep the persisted transcript separate from the bounded model context.
+        bounded_history = select_relevant_history(message, history)
         result = self.reasoning_engine.reason(
-            message, history=history, user_id=user_id,
+            message, history=bounded_history, user_id=user_id,
         )
         task = result.task
         plan = None

@@ -168,6 +168,16 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             response = error
         return response.code, json.loads(response.read().decode())
 
+    def test_send_json_handles_client_disconnect_without_raising(self):
+        handler = object.__new__(app_api.NehaAPIHandler)
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = Mock()
+        handler.wfile.write.side_effect = BrokenPipeError()
+
+        self.assertFalse(handler.send_json(200, {"ok": True}))
+
     def test_health_reports_liveness_and_chat_readiness(self):
         status, result = self.request("GET", "/health")
         self.assertEqual(status, 200)

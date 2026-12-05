@@ -83,14 +83,21 @@ class CentralReasoningTests(unittest.TestCase):
         self.assertEqual(result.task.status, TaskStatus.UNSUPPORTED)
         self.assertEqual(result.task.steps, ())
 
-    def test_planner_failure_does_not_fall_back_to_chat(self):
+    def test_planner_failure_falls_back_to_chat_without_creating_action(self):
+        gateway = FakeGateway("The conversation service can still answer.")
         engine = CentralReasoningEngine(
-            gateway=FakeGateway(),
+            gateway=gateway,
             action_brain=FakeActionBrain(error=RuntimeError("provider down")),
         )
-        result = engine.reason("Do something")
-        self.assertEqual(result.task.status, TaskStatus.FAILED)
-        self.assertEqual(result.task.route, "planning_error")
+        result = engine.reason("Who created you?", user_id="owner-1")
+        self.assertEqual(result.task.status, TaskStatus.COMPLETED)
+        self.assertEqual(result.task.route, "conversation_fallback")
+        self.assertEqual(result.reply, "The conversation service can still answer.")
+        self.assertEqual(
+            gateway.calls,
+            [("Who created you?", [], "owner-1")],
+        )
+        self.assertEqual(result.task.steps, ())
 
     def test_invalid_step_fails_closed(self):
         engine = self.make_engine({

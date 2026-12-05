@@ -47,7 +47,7 @@ def find_cloud_memory(user_id, memory):
                 "memory": f"eq.{memory.strip()}",
                 "limit": 1,
             },
-            timeout=15,
+            timeout=5,
         )
         if response.status_code != 200:
             return None
@@ -56,7 +56,13 @@ def find_cloud_memory(user_id, memory):
             return None
         if not data:
             return False
-        return len(data) == 1 and isinstance(data[0], dict) and data[0].get("id") is not None
+        if (
+            len(data) != 1
+            or not isinstance(data[0], dict)
+            or data[0].get("id") is None
+        ):
+            return None
+        return True
     except (httpx.HTTPError, ValueError, TypeError):
         return None
 
@@ -108,7 +114,7 @@ def load_cloud_memories(user_id, limit=100):
                 "order": "created_at.desc",
                 "limit": max(1, min(int(limit), 500)),
             },
-            timeout=15,
+            timeout=5,
         )
         if response.status_code != 200:
             return None

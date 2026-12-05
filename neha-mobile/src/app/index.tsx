@@ -22,6 +22,7 @@ const nehaPackage = Constants.expoConfig?.android?.package ?? 'Unknown';
 
 export default function HomeScreen() {
   const router = useRouter();
+  const [historyReady, setHistoryReady] = useState(false);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'welcome',
@@ -71,6 +72,51 @@ export default function HomeScreen() {
   }, []);
 
 
+  useEffect(() => {
+    let active = true;
+    const restoreHistory = async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token || API_CONFIG_ERROR) return;
+        const response = await fetch(API_URL + '/chat/history', { headers: { Authorization: 'Bearer ' + token } });
+        if (!response.ok) throw new Error('Chat history could not be restored.');
+        const data: { history?: Array<{ role?: string; content?: string }> } = await response.json();
+        if (!active) return;
+        if (Array.isArray(data.history) && data.history.length > 0) {
+          const restored: Message[] = data.history
+            .filter((item): item is { role: 'user' | 'assistant'; content: string } =>
+              (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string')
+            .map((item, index) => ({ id: 'restored-' + index, text: item.content, from: item.role === 'user' ? 'user' : 'neha' }));
+          if (restored.length > 0) setMessages(restored);
+        }
+      } catch {
+        // Keep the current session usable if history restoration is unavailable.
+      } finally {
+        if (active) setHistoryReady(true);
+      }
+    };
+    void restoreHistory();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!historyReady || messages.length === 0) return;
+    const timer = setTimeout(async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) return;
+        const history = messages.slice(-40).map(item => ({ role: item.from === 'user' ? 'user' : 'assistant', content: item.text.slice(0, 4000) }));
+        await fetch(API_URL + '/chat/history', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ history }),
+        });
+      } catch {
+        // A later message change retries the save.
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [messages, historyReady]);
   async function approveChatPlan(planId: string) {
     const token = await getAccessToken();
     if (!token) {
@@ -155,7 +201,7 @@ export default function HomeScreen() {
         content: item.text,
       }));
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 30000);
+      const timeout = setTimeout(() => controller.abort(), 50000);
       let response: Response;
       let rawBody: string;
       try {
@@ -167,7 +213,7 @@ export default function HomeScreen() {
         });
         rawBody = await response.text();
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') throw new Error('Neha API request timed out after 30 seconds. Check that the Termux backend is running.');
+        if (error instanceof Error && error.name === 'AbortError') throw new Error('Neha API request timed out after 50 seconds. Check that the Termux backend is running.');
         throw new Error(`Cannot reach Neha API at ${API_URL}. Check the Termux server and API address. ${error instanceof Error ? error.message : String(error)}`);
       } finally {
         clearTimeout(timeout);
@@ -214,17 +260,38 @@ export default function HomeScreen() {
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Unexpected chat request failure.';
       setMessages(old => [...old, { id: String(Date.now()) + '-error', text: detail, from: 'neha' }]);
-      setMode('CONNECTION ERROR');
+      setMode('CHAT ERROR');
     }
   }
 
   async function submitLogin() {
     try {
       await login(challengeId, loginAnswer);
+      const token = await getAccessToken();
+      if (token && !API_CONFIG_ERROR) {
+        try {
+          const response = await fetch(API_URL + '/chat/history', {
+            headers: { Authorization: 'Bearer ' + token },
+          });
+          if (response.ok) {
+            const data: { history?: Array<{ role?: string; content?: string }> } = await response.json();
+            if (Array.isArray(data.history)) {
+              const restored: Message[] = data.history
+                .filter((item): item is { role: 'user' | 'assistant'; content: string } =>
+                  (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string')
+                .map((item, index) => ({ id: 'restored-' + index, text: item.content, from: item.role === 'user' ? 'user' : 'neha' }));
+              if (restored.length > 0) setMessages(restored);
+            }
+          }
+        } catch {
+          // Login remains valid even if history cannot be restored.
+        }
+      }
+      setHistoryReady(true);
       setLoginVisible(false);
       setLoginError('');
-      setInput('');
-      void sendMessage(pendingMessage);
+      setInput(pendingMessage);
+      setPendingMessage('');
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : 'Login failed.');
     }
