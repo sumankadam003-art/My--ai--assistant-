@@ -307,22 +307,39 @@ def _is_cancellation(message):
 
 
 def _validate_chat_plan(service, steps):
-    """Validate every proposed step before any step is executed."""
+    """Validate source-aware capability steps before any step can execute."""
     if not isinstance(steps, list) or not 1 <= len(steps) <= 8:
-        raise ValueError("The proposed action plan is invalid.")
+        raise ValueError("The proposed task plan is invalid.")
     validated = []
+    authorization = get_central_authorization()
     for step in steps:
         if not isinstance(step, dict):
-            raise ValueError("The proposed action plan is invalid.")
-        action = step.get("legacy_action", step.get("action"))
+            raise ValueError("The proposed task plan is invalid.")
+        capability_id = step.get("tool_id")
         arguments = step.get("arguments", {})
-        service._find_action(action)
-        clean_arguments = service._validate_arguments(action, arguments)
-        validated.append({"action": action, "arguments": clean_arguments})
+        if not isinstance(capability_id, str) or not isinstance(arguments, dict):
+            raise ValueError("A task step must contain a registered tool and object arguments.")
+        descriptor = request_orchestrator.capability_registry.get(capability_id)
+        source = descriptor.get("source")
+        action = descriptor.get("legacy_action", "")
+        if source == "builtin":
+            service._find_action(action)
+            clean_arguments = service._validate_arguments(action, arguments)
+        elif source == "app_connector":
+            authorization._validate_arguments(capability_id, descriptor, arguments)
+            clean_arguments = dict(arguments)
+        else:
+            raise ValueError("The selected capability source is not trusted.")
+        validated.append({
+            "tool_id": capability_id,
+            "source": source,
+            "app_id": descriptor.get("app_id", ""),
+            "action": action,
+            "arguments": clean_arguments,
+        })
     if len(validated) > 1 and any(item["action"] == "send_sms" for item in validated):
         raise ValueError("SMS composer handoff must be a separate, single-step request.")
     return validated
-
 
 def get_action_service():
     global _action_service
