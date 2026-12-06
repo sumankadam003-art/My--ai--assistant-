@@ -6,6 +6,7 @@ permissions, changes approval requirements, or makes connectors executable.
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
+from types import SimpleNamespace
 
 try:
     from ..capability_registry import DEFAULT_CAPABILITY_REGISTRY
@@ -98,6 +99,7 @@ class UnifiedCapabilityRegistry:
                         source="app_connector",
                         app_id=app_id,
                         description=capability["description"],
+                        platforms=("android",),
                         required_permissions=tuple(capability["required_permissions"]),
                         risk="unknown",
                         requires_approval=capability["requires_approval"],
@@ -123,3 +125,62 @@ class UnifiedCapabilityRegistry:
                 "Connector argument validation belongs to its trusted adapter."
             )
         return self.builtin_registry.validate_arguments(capability_id, arguments)
+
+
+class PlannerCapabilityRegistry:
+    """Unified registry adapter consumed by the ActionBrain planner."""
+
+    def __init__(self, unified_registry):
+        if unified_registry is None or not callable(getattr(unified_registry, 'list_capabilities', None)):
+            raise TypeError('A unified capability registry is required.')
+        self.unified_registry = unified_registry
+
+    def _planner_items(self):
+        connected_apps = {}
+        connectors = getattr(self.unified_registry, 'connector_registry', None)
+        if connectors is not None:
+            for app in connectors.list_apps():
+                connected_apps[app['app_id']] = app.get('connected') is True
+        items = []
+        for item in self.unified_registry.list_capabilities():
+            if item.get('source') == 'app_connector':
+                if connected_apps.get(item.get('app_id')) is not True:
+                    continue
+                schema = item.get('input_schema')
+                if not isinstance(schema, Mapping) or schema.get('type') != 'object':
+                    continue
+            items.append({
+                'tool_id': item['capability_id'],
+                'legacy_action': item.get('legacy_action', ''),
+                'source': item['source'],
+                'app_id': item.get('app_id', ''),
+                'description': item['description'],
+                'platforms': list(item.get('platforms', ())),
+                'required_permissions': list(item.get('required_permissions', ())),
+                'risk': item.get('risk', 'unknown'),
+                'requires_approval': item.get('requires_approval', True),
+                'input_schema': item.get('input_schema'),
+            })
+        return items
+
+    def list_capabilities(self):
+        return self._planner_items()
+
+    def get(self, capability_id):
+        for item in self._planner_items():
+            if item['tool_id'] == capability_id:
+                return SimpleNamespace(**item)
+        raise KeyError('Capability is not registered or not ready.')
+
+    def validate_arguments(self, capability_id, arguments):
+        item = self.unified_registry.get(capability_id)
+        if item.get('source') == 'builtin':
+            return self.unified_registry.validate_builtin_arguments(capability_id, arguments)
+        if item.get('source') != 'app_connector' or not isinstance(item.get('input_schema'), Mapping):
+            raise ValueError('Connector capability has no trusted input schema.')
+        try:
+            from .execution import _validate_json_schema
+        except ImportError:
+            from control_plane.execution import _validate_json_schema
+        _validate_json_schema(item['input_schema'], arguments)
+        return True
