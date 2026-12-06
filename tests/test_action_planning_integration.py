@@ -55,7 +55,8 @@ class ActionPlanningIntegrationTests(unittest.TestCase):
 
         def provider(prompt, history):
             prompts.append(prompt)
-            if "Send a text" in prompt:
+            current_request = prompt.split("\\nUSER REQUEST:\\n", 1)[-1].strip()
+            if current_request == "Send a text":
                 return response(
                     "clarification", missing=["recipient", "message"],
                     message="Who should receive it, and what should it say?",
