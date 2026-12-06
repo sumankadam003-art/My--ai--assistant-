@@ -29,6 +29,8 @@ class PlannedStep:
     tool_id: str
     legacy_action: str
     arguments: Mapping[str, Any]
+    source: str = 'builtin'
+    app_id: str = ''
     depends_on: tuple = ()
     status: StepStatus = StepStatus.PLANNED
 
@@ -37,6 +39,8 @@ class PlannedStep:
             "step_id": self.step_id,
             "tool_id": self.tool_id,
             "legacy_action": self.legacy_action,
+            "source": self.source,
+            "app_id": self.app_id,
             "arguments": dict(self.arguments),
             "depends_on": list(self.depends_on),
             "status": self.status.value,
@@ -212,7 +216,9 @@ class CentralReasoningEngine:
             if (
                 not isinstance(item, dict)
                 or not isinstance(item.get("tool_id"), str)
-                or not isinstance(item.get("legacy_action"), str)
+                or not isinstance(item.get("legacy_action", ""), str)
+                or item.get("source", "builtin") not in {"builtin", "app_connector"}
+                or not isinstance(item.get("app_id", ""), str)
                 or not isinstance(item.get("arguments"), Mapping)
             ):
                 task = self._task(
@@ -224,8 +230,10 @@ class CentralReasoningEngine:
             steps.append(PlannedStep(
                 step_id=f"step_{index + 1}_{uuid.uuid4().hex[:8]}",
                 tool_id=item["tool_id"],
-                legacy_action=item["legacy_action"],
+                legacy_action=item.get("legacy_action", ""),
                 arguments=dict(item["arguments"]),
+                source=item.get("source", "builtin"),
+                app_id=item.get("app_id", ""),
                 depends_on=dependencies,
             ))
 
