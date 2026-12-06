@@ -201,9 +201,9 @@ def _execute_builtin_action(*, descriptor, arguments, owner_id):
         "request_id": payload.get("request_id"),
         "legacy_status": payload.get("status"),
     }
-    if status == "handoff_required" and action in MOBILE_ACTION_URLS:
+    if raw_status in {"handoff_required", "executed_unverified"} and action in MOBILE_ACTION_URLS:
         data["launch_url"] = MOBILE_ACTION_URLS[action]
-    if status == "handoff_required" and action == "send_sms":
+    if raw_status in {"handoff_required", "executed_unverified"} and action == "send_sms":
         data["sms_payload"] = clean_arguments
     return {
         "status": status,
