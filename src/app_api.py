@@ -418,6 +418,26 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 "cloud_memory_configured": is_cloud_memory_configured(),
             })
             return
+        if self.path == "/capabilities":
+            try:
+                if not owner_auth.verify_session(self.access_token()):
+                    self.send_json(401, {"success": False, "error": "Login required"})
+                    return
+                capabilities = request_orchestrator.list_capabilities()
+                if not isinstance(capabilities, list):
+                    raise ValueError("Capability catalogue returned an invalid result.")
+                self.send_json(200, {
+                    "success": True,
+                    "capabilities": capabilities,
+                    "count": len(capabilities),
+                    "sources": {
+                        "builtin": sum(1 for item in capabilities if item.get("source") == "builtin"),
+                        "app_connector": sum(1 for item in capabilities if item.get("source") == "app_connector"),
+                    },
+                })
+            except Exception:
+                self.send_json(500, {"success": False, "error": "Could not list capabilities"})
+            return
         if self.path == "/connectors":
             try:
                 if not owner_auth.verify_session(self.access_token()):
