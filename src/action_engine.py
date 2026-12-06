@@ -246,10 +246,26 @@ class ActionEngine:
         except Exception:
             return deny("execution_failed", "The action handler failed.")
 
-        result = ActionResult(
-            None, "executed_unverified", str(output), key, request_id,
-            verification="not_performed",
-        )
+        if isinstance(output, ActionResult):
+            # Typed results are reserved for trusted adapters. In particular,
+            # an Android handoff is not the same as a completed action.
+            if (
+                output.status not in {"handoff_required", "executed_unverified"}
+                or not isinstance(output.message, str)
+                or not output.message.strip()
+                or output.verification not in {"not_performed", "verified", "failed"}
+                or output.status == "handoff_required" and output.verification != "not_performed"
+            ):
+                return deny("invalid_handler_result", "The action handler returned an invalid typed result.")
+            result = ActionResult(
+                output.ok, output.status, output.message, key, request_id,
+                verification=output.verification,
+            )
+        else:
+            result = ActionResult(
+                None, "executed_unverified", str(output), key, request_id,
+                verification="not_performed",
+            )
         self._audit({
             "timestamp": time.time(), "request_id": request_id,
             "actor": actor, "action": key, "status": result.status,
