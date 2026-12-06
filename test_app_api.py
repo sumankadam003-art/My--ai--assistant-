@@ -21,6 +21,10 @@ class FakeCentralAuthorization:
         def validate_builtin_arguments(capability_id, arguments):
             return True
 
+    @classmethod
+    def _requires_approval(cls, descriptor):
+        return descriptor.get("requires_approval", True)
+
     def __init__(self):
         self.capability_registry = self.Registry()
 
@@ -44,6 +48,26 @@ class FakeCentralAuthorization:
                 "legacy_action": action,
                 "platforms": ["android", "termux"],
             },
+        }
+
+
+class FakeCapabilityRegistry:
+    """Test-only trusted catalogue aligned with the fake authorization service."""
+
+    def get(self, capability_id):
+        action = next(
+            (name for name, value in FakeCentralAuthorization.ACTION_IDS.items()
+             if value == capability_id),
+            None,
+        )
+        if action is None:
+            raise KeyError("Capability is not registered.")
+        return {
+            "capability_id": capability_id,
+            "source": "builtin",
+            "legacy_action": action,
+            "app_id": "",
+            "requires_approval": True,
         }
 
 
@@ -149,6 +173,11 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         )
         self.capability_patch.start()
         self.addCleanup(self.capability_patch.stop)
+        self.registry_patch = patch.object(
+            app_api.request_orchestrator, "capability_registry", FakeCapabilityRegistry(),
+        )
+        self.registry_patch.start()
+        self.addCleanup(self.registry_patch.stop)
 
     def tearDown(self):
         self.server.shutdown()
