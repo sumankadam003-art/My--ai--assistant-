@@ -110,8 +110,11 @@ class RequestOrchestrator:
                     {
                         "tool_id": step.tool_id,
                         "legacy_action": step.legacy_action,
-                        "source": step.source,
-                        "app_id": step.app_id,
+                        **(
+                            {"source": step.source, "app_id": step.app_id}
+                            if step.source != "builtin" or step.app_id
+                            else {}
+                        ),
                         "arguments": dict(step.arguments),
                     }
                     for step in task.steps
