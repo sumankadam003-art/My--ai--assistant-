@@ -664,12 +664,17 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     "action_results": results,
                     "completed_steps": completed,
                     "total_steps": len(steps),
+                    "verified_steps": sum(1 for item in results if item.get("status") == "completed"),
+                    "unverified_steps": sum(1 for item in results if item.get("status") == "executed_unverified"),
                 }
                 if len(results) == 1 and results[0].get("sms_payload"):
                     response["sms_payload"] = results[0]["sms_payload"]
                     response["reply"] = "The SMS details are ready. Review them in Android's SMS composer and press Send yourself."
                 elif completed == len(steps):
-                    response["reply"] = "The approved action plan finished. Android could not independently verify every physical result."
+                    if all(item.get("status") == "completed" for item in results):
+                        response["reply"] = "The requested task completed and was verified by the connected tool."
+                    else:
+                        response["reply"] = "The Android action handoffs were initiated, but Android has not independently verified the physical results."
                 else:
                     response["reply"] = "The plan stopped after a step failed. Earlier completed steps may not be reversible."
                 response["launch_urls"] = [item["launch_url"] for item in results if item.get("launch_url")]
