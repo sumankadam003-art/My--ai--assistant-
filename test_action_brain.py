@@ -43,6 +43,24 @@ class ActionBrainTests(unittest.TestCase):
         self.assertEqual(result["steps"], [])
         self.assertEqual(result["missing_fields"], ["recipient", "message"])
 
+    def test_duplicate_missing_fields_are_rejected(self):
+        raw = encoded(status="clarification", steps=[], missing=["recipient", "recipient"])
+        brain = ActionBrain(providers=[("fake", lambda prompt, history: raw)])
+        with self.assertRaisesRegex(ActionPlanningError, "duplicate"):
+            brain.plan("Send a message")
+
+    def test_excessive_missing_fields_are_rejected(self):
+        raw = encoded(status="clarification", steps=[], missing=[f"field_{i}" for i in range(17)])
+        brain = ActionBrain(providers=[("fake", lambda prompt, history: raw)])
+        with self.assertRaisesRegex(ActionPlanningError, "excessive"):
+            brain.plan("Do something")
+
+    def test_oversized_missing_field_name_is_rejected(self):
+        raw = encoded(status="clarification", steps=[], missing=["x" * 101])
+        brain = ActionBrain(providers=[("fake", lambda prompt, history: raw)])
+        with self.assertRaises(ActionPlanningError):
+            brain.plan("Do something")
+
     def test_unsupported_action_is_distinguished_from_normal_conversation(self):
         raw = encoded(status="unsupported", steps=[], missing=[], message="That capability is not available yet.")
         brain = ActionBrain(providers=[("fake", lambda prompt, history: raw)])

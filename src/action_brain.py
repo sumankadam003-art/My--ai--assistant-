@@ -30,6 +30,8 @@ MAX_PLAN_STEPS = 8
 MAX_REQUEST_CHARS = 12000
 MAX_HISTORY_MESSAGES = 10
 MAX_HISTORY_MESSAGE_CHARS = 1500
+MAX_MISSING_FIELDS = 16
+MAX_MISSING_FIELD_CHARS = 100
 
 
 class ActionPlanningError(ValueError):
@@ -172,8 +174,17 @@ class ActionBrain:
             raise ActionPlanningError("The Action AI message is invalid.")
         if not isinstance(steps, list) or not isinstance(missing, list):
             raise ActionPlanningError("Plan steps and missing fields must be lists.")
-        if any(not isinstance(field, str) or not field.strip() for field in missing):
-            raise ActionPlanningError("The missing-fields list contains an invalid item.")
+        if (
+            len(missing) > MAX_MISSING_FIELDS
+            or any(
+                not isinstance(field, str)
+                or not field.strip()
+                or len(field.strip()) > MAX_MISSING_FIELD_CHARS
+                for field in missing
+            )
+            or len({field.strip() for field in missing if isinstance(field, str)}) != len(missing)
+        ):
+            raise ActionPlanningError("The missing-fields list contains invalid, duplicate, or excessive items.")
 
         if status == "action":
             if not 1 <= len(steps) <= MAX_PLAN_STEPS or missing:

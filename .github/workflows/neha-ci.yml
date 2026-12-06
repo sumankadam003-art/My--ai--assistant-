@@ -57,6 +57,7 @@ jobs:
               "tests.test_app_connector_runtime",
               "tests.test_request_orchestrator_connectors",
               "tests.test_local_vision_provider",
+              "tests.test_action_planning_integration",
           ])
           suite = unittest.TestSuite(
               loader.loadTestsFromName(module) for module in modules
@@ -65,7 +66,10 @@ jobs:
           raise SystemExit(not result.wasSuccessful())
           PY
 
+  # Backend-only commits can skip Android compilation explicitly. This keeps
+  # backend regression work from generating an APK unless mobile validation is requested.
   mobile-checks:
+    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[backend-only]') }}
     name: Mobile checks (Expo / TypeScript)
     runs-on: ubuntu-latest
     timeout-minutes: 15
