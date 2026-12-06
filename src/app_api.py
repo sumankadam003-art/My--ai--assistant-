@@ -631,13 +631,18 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 results = []
                 for step in steps:
                     try:
-                        approval = get_central_authorization().request_approval(
-                            token, step["tool_id"], step["arguments"], owner_confirmed=True,
-                        )
+                        authorization = get_central_authorization()
+                        descriptor = request_orchestrator.capability_registry.get(step["tool_id"])
+                        receipt = None
+                        if authorization._requires_approval(descriptor):
+                            approval = authorization.request_approval(
+                                token, step["tool_id"], step["arguments"], owner_confirmed=True,
+                            )
+                            receipt = approval["approval_token"]
                         target = "app_connector" if step["source"] == "app_connector" else "android"
                         outcome = get_execution_engine().execute(
                             token, step["tool_id"], step["arguments"], target=target,
-                            approval_token=approval["approval_token"],
+                            approval_token=receipt,
                         )
                         result = outcome.to_dict()
                         if outcome.status == "unverified":
