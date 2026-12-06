@@ -317,7 +317,17 @@ def _validate_chat_plan(service, steps):
             raise ValueError("The proposed task plan is invalid.")
         capability_id = step.get("tool_id")
         arguments = step.get("arguments", {})
-        if not isinstance(capability_id, str) or not isinstance(arguments, dict):
+        if not isinstance(arguments, dict):
+            raise ValueError("A task step must contain a registered tool and object arguments.")
+        # Backward compatibility for trusted built-in plans created by older
+        # orchestrator integrations. Resolve the legacy action to a registered
+        # capability; never accept a model-supplied capability ID or handler.
+        if capability_id is None:
+            legacy_action = step.get("legacy_action")
+            if not isinstance(legacy_action, str) or not legacy_action.strip():
+                raise ValueError("A task step must contain a registered tool and object arguments.")
+            capability_id = _builtin_capability_id(legacy_action)
+        if not isinstance(capability_id, str):
             raise ValueError("A task step must contain a registered tool and object arguments.")
         descriptor = request_orchestrator.capability_registry.get(capability_id)
         source = descriptor.get("source")
