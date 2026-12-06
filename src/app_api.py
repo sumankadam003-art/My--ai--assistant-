@@ -614,28 +614,29 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 results = []
                 for step in steps:
                     try:
-                        approval = _request_builtin_approval(
-                            token, step["action"], step["arguments"],
+                        approval = get_central_authorization().request_approval(
+                            token, step["tool_id"], step["arguments"], owner_confirmed=True,
                         )
-                        result = _execute_builtin_action_request(
-                            token, step["action"], step["arguments"],
-                            approval["approval_token"],
+                        target = "app_connector" if step["source"] == "app_connector" else "android"
+                        outcome = get_execution_engine().execute(
+                            token, step["tool_id"], step["arguments"], target=target,
+                            approval_token=approval["approval_token"],
                         )
-                        if not isinstance(result, dict):
-                            result = {"status": "execution_failed", "message": "Action returned an invalid result"}
+                        result = outcome.to_dict()
+                        if outcome.status == "unverified":
+                            result["status"] = "executed_unverified"
+                            if step["action"] in MOBILE_ACTION_URLS:
+                                result["launch_url"] = MOBILE_ACTION_URLS[step["action"]]
+                            if step["action"] == "send_sms":
+                                result["sms_payload"] = step["arguments"]
                     except AuthorizationError:
                         result = {"status": "authorization_failed", "message": "Owner authorization expired during the plan"}
                     except Exception:
                         result = {"status": "execution_failed", "message": "This step failed safely"}
-                    if result.get("status") == "executed_unverified":
-                        if step["action"] in MOBILE_ACTION_URLS:
-                            result["launch_url"] = MOBILE_ACTION_URLS[step["action"]]
-                        if step["action"] == "send_sms":
-                            result["sms_payload"] = step["arguments"]
                     results.append(result)
-                    if result.get("status") != "executed_unverified":
+                    if result.get("status") not in {"executed_unverified", "completed"}:
                         break
-                completed = sum(1 for item in results if item.get("status") == "executed_unverified")
+                completed = sum(1 for item in results if item.get("status") in {"executed_unverified", "completed"})
                 response = {
                     "success": completed == len(steps),
                     "action_results": results,
