@@ -8,14 +8,14 @@ try:
     from .neha_gateway import NehaGateway
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.reasoning import CentralReasoningEngine
-    from .control_plane.capabilities import UnifiedCapabilityRegistry
+    from .control_plane.capabilities import UnifiedCapabilityRegistry, PlannerCapabilityRegistry
 except ImportError:
     from conversation_context import select_relevant_history
     from action_brain import ActionBrain, ActionPlanningError
     from neha_gateway import NehaGateway
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.reasoning import CentralReasoningEngine
-    from control_plane.capabilities import UnifiedCapabilityRegistry
+    from control_plane.capabilities import UnifiedCapabilityRegistry, PlannerCapabilityRegistry
 
 
 class RequestOrchestrator:
@@ -26,18 +26,23 @@ class RequestOrchestrator:
         connector_runtime=None, screen_runtime=None,
     ):
         self.gateway = gateway or NehaGateway()
-        self.action_brain = action_brain or ActionBrain()
-        # The same Neha orchestrator owns conversation routing and the
-        # app-connector/screen-understanding runtimes. Concrete adapters and
-        # vision providers are injected by trusted application startup code.
+        # Runtime registries are created before the planner so there is one
+        # trusted catalogue shared by discovery, planning and authorization.
         self.connector_runtime = connector_runtime or AppConnectorRuntime()
         self.screen_runtime = screen_runtime or ScreenUnderstandingRuntime()
-        # One live, read-only catalogue combines trusted built-ins and app
-        # connector declarations. Execution remains with their existing owners.
-        self.capability_registry = UnifiedCapabilityRegistry(
-            builtin_registry=getattr(self.action_brain, "registry", None),
-            connector_registry=self.connector_runtime.registry,
-        )
+        if action_brain is None:
+            self.capability_registry = UnifiedCapabilityRegistry(
+                connector_registry=self.connector_runtime.registry,
+            )
+            self.action_brain = ActionBrain(
+                registry=PlannerCapabilityRegistry(self.capability_registry),
+            )
+        else:
+            self.action_brain = action_brain
+            self.capability_registry = UnifiedCapabilityRegistry(
+                builtin_registry=getattr(self.action_brain, "registry", None),
+                connector_registry=self.connector_runtime.registry,
+            )
         # Construct the reasoning layer only when chat routing is requested.
         # This keeps connector-only use cases and lightweight integrations
         # from requiring chat-capable gateway/planner objects at initialization.
