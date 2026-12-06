@@ -800,15 +800,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
 
             if route == "action_plan":
                 service = get_action_service()
-                available = {
-                    item.get("name"): item
-                    for item in service.list_actions(token)
-                    if isinstance(item, dict) and item.get("enabled") is True
-                }
                 validated = _validate_chat_plan(service, routed.get("steps", []))
-                if any(step["action"] not in available for step in validated):
-                    self.send_json(400, {"reply": "That action is not currently enabled.", "route": "planning_error"})
-                    return
                 plan_id = secrets.token_urlsafe(24)
                 with _pending_chat_plans_lock:
                     _pending_chat_plans[owner_id] = {
@@ -820,7 +812,13 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     "plan_id": plan_id,
                     "expires_in_seconds": _PENDING_CHAT_PLAN_TTL_SECONDS,
                     "steps": [
-                        {"action": step["action"], "arguments": step["arguments"]}
+                        {
+                            "action": step["action"],
+                            "tool_id": step["tool_id"],
+                            "source": step["source"],
+                            "app_id": step["app_id"],
+                            "arguments": step["arguments"],
+                        }
                         for step in validated
                     ],
                 }
