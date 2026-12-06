@@ -189,16 +189,21 @@ def _execute_builtin_action(*, descriptor, arguments, owner_id):
         }
 
     raw_status = payload.get("status")
-    status = "unverified" if raw_status == "executed_unverified" else "failed"
+    if raw_status == "handoff_required":
+        status = "handoff_required"
+    elif raw_status == "executed_unverified":
+        status = "unverified"
+    else:
+        status = "failed"
     data = {
         "action": action,
         "verification": payload.get("verification", "not_performed"),
         "request_id": payload.get("request_id"),
         "legacy_status": payload.get("status"),
     }
-    if status == "unverified" and action in MOBILE_ACTION_URLS:
+    if status == "handoff_required" and action in MOBILE_ACTION_URLS:
         data["launch_url"] = MOBILE_ACTION_URLS[action]
-    if status == "unverified" and action == "send_sms":
+    if status == "handoff_required" and action == "send_sms":
         data["sms_payload"] = clean_arguments
     return {
         "status": status,
@@ -243,10 +248,13 @@ def _execute_builtin_action_request(token, action, arguments, approval_token):
     )
     result = outcome.to_dict()
     data = result.get("data", {})
-    if outcome.status == "unverified":
+    if outcome.status in {"unverified", "handoff_required"}:
         response = {
             "success": False,
-            "status": "executed_unverified",
+            "status": (
+                "handoff_required" if outcome.status == "handoff_required"
+                else "executed_unverified"
+            ),
             "action": data.get("action", action),
             "message": outcome.message,
             "verification": data.get("verification", "not_performed"),
@@ -627,28 +635,51 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                         result = {"status": "authorization_failed", "message": "Owner authorization expired during the plan"}
                     except Exception:
                         result = {"status": "execution_failed", "message": "This step failed safely"}
-                    if result.get("status") == "executed_unverified":
+                    if result.get("status") in {"executed_unverified", "handoff_required"}:
                         if step["action"] in MOBILE_ACTION_URLS:
                             result["launch_url"] = MOBILE_ACTION_URLS[step["action"]]
                         if step["action"] == "send_sms":
                             result["sms_payload"] = step["arguments"]
                     results.append(result)
-                    if result.get("status") != "executed_unverified":
+                    # A handoff requires the user/device to complete a separate
+                    # step; do not continue a multi-step plan past that boundary.
+                    if result.get("status") not in {"executed_unverified", "handoff_required"}:
                         break
-                completed = sum(1 for item in results if item.get("status") == "executed_unverified")
+                    if result.get("status") == "handoff_required":
+                        break
+                attempted = sum(
+                    1 for item in results
+                    if item.get("status") in {"executed_unverified", "handoff_required"}
+                )
+                unverified = sum(
+                    1 for item in results if item.get("status") == "executed_unverified"
+                )
+                handoffs = sum(
+                    1 for item in results if item.get("status") == "handoff_required"
+                )
                 response = {
-                    "success": completed == len(steps),
+                    # Android actions are not considered completed by the
+                    # backend merely because a command or handoff was issued.
+                    "success": False,
+                    "status": "handoff_required" if handoffs else (
+                        "unverified" if unverified else "failed"
+                    ),
                     "action_results": results,
-                    "completed_steps": completed,
+                    "completed_steps": 0,
+                    "attempted_steps": attempted,
+                    "unverified_steps": unverified,
+                    "handoff_steps": handoffs,
                     "total_steps": len(steps),
                 }
                 if len(results) == 1 and results[0].get("sms_payload"):
                     response["sms_payload"] = results[0]["sms_payload"]
-                    response["reply"] = "The SMS details are ready. Review them in Android's SMS composer and press Send yourself."
-                elif completed == len(steps):
-                    response["reply"] = "The approved action plan finished. Android could not independently verify every physical result."
+                    response["reply"] = "The SMS details are ready for review in Android's SMS composer. Press Send yourself to send it."
+                elif handoffs:
+                    response["reply"] = "Neha prepared a device handoff. The mobile app must complete it; no action is being reported as finished yet."
+                elif unverified == len(steps):
+                    response["reply"] = "The actions were attempted, but Android could not independently verify their results."
                 else:
-                    response["reply"] = "The plan stopped after a step failed. Earlier completed steps may not be reversible."
+                    response["reply"] = "The plan stopped after a step failed. Earlier attempted steps may not be reversible."
                 response["launch_urls"] = [item["launch_url"] for item in results if item.get("launch_url")]
                 self.send_json(200, response)
             except AuthorizationError:
