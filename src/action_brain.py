@@ -87,6 +87,8 @@ class ActionBrain:
                 continue
             catalogue.append({
                 "tool_id": item["tool_id"],
+                "source": item.get("source", "builtin"),
+                "app_id": item.get("app_id", ""),
                 "description": item["description"],
                 "input_schema": item["input_schema"],
             })
@@ -192,11 +194,13 @@ class ActionBrain:
                 if self.platform not in capability.platforms:
                     raise ActionPlanningError("A selected capability is unavailable on this platform.")
                 self.registry.validate_arguments(tool_id, arguments)
-            except (UnknownCapabilityError, InvalidCapabilityArguments) as error:
+            except (UnknownCapabilityError, InvalidCapabilityArguments, KeyError, ValueError) as error:
                 raise ActionPlanningError(str(error)) from None
             validated_steps.append({
                 "tool_id": capability.tool_id,
-                "legacy_action": capability.legacy_action,
+                "legacy_action": getattr(capability, "legacy_action", ""),
+                "source": getattr(capability, "source", "builtin"),
+                "app_id": getattr(capability, "app_id", ""),
                 "arguments": dict(arguments),
             })
 
