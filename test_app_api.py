@@ -283,7 +283,11 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             "plan_id": proposal["pending_plan"]["plan_id"], "owner_confirmed": True,
         }, token="valid")
         self.assertEqual(status, 200)
-        self.assertEqual(result["completed_steps"], 1)
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status"], "unverified")
+        self.assertEqual(result["completed_steps"], 0)
+        self.assertEqual(result["attempted_steps"], 1)
+        self.assertEqual(result["unverified_steps"], 1)
         self.assertEqual(self.service.executed, ["safe test"])
 
     def test_chat_plan_can_be_cancelled(self):
@@ -330,7 +334,11 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             "plan_id": proposal["pending_plan"]["plan_id"], "owner_confirmed": True
         }, token="valid")
         self.assertEqual(status, 200)
-        self.assertEqual(result["completed_steps"], 2)
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status"], "unverified")
+        self.assertEqual(result["completed_steps"], 0)
+        self.assertEqual(result["attempted_steps"], 2)
+        self.assertEqual(result["unverified_steps"], 2)
         self.assertEqual(self.service.executed, ["safe test", "safe test"])
 
     def test_chat_sms_plan_returns_review_payload_for_android_composer(self):
