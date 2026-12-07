@@ -38,6 +38,12 @@ class RequestOrchestrator:
             builtin_registry=getattr(self.action_brain, "registry", None),
             connector_registry=self.connector_runtime.registry,
         )
+        # Feed the planner from the same live trusted catalogue used by
+        # capability discovery. The catalogue deliberately excludes connector
+        # declarations until chat has a connector-specific approval route.
+        set_catalogue = getattr(self.action_brain, "set_catalogue_provider", None)
+        if callable(set_catalogue):
+            set_catalogue(self.capability_registry.planner_catalogue)
         # Construct the reasoning layer only when chat routing is requested.
         # This keeps connector-only use cases and lightweight integrations
         # from requiring chat-capable gateway/planner objects at initialization.
