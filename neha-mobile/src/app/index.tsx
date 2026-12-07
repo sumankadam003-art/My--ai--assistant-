@@ -150,6 +150,43 @@ export default function HomeScreen() {
     void compact();
   }, [messages, historyReady]);
 
+  async function clearAllChat() {
+    Alert.alert(
+      'Reset all chat?',
+      'This permanently clears the active conversation from this device and saved chat history. Saved long-term memories will not be deleted.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset chat',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              try {
+                const token = await getAccessToken();
+                if (!token) throw new Error('Sign in again before resetting chat.');
+                const response = await fetch(API_URL + '/chat/history', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+                  body: JSON.stringify({ history: [] }),
+                });
+                if (!response.ok) throw new Error('The server could not clear saved chat history.');
+                setMessages([{
+                  id: 'welcome',
+                  text: "Hello! I'm Neha. My systems are online. What shall we work on today?",
+                  from: 'neha',
+                }]);
+                setInput('');
+                Alert.alert('Chat reset', 'Chat history cleared. Saved long-term memories are unchanged.');
+              } catch (error) {
+                Alert.alert('Reset failed', error instanceof Error ? error.message : 'Chat history was not cleared.');
+              }
+            })();
+          },
+        },
+      ],
+    );
+  }
+
   async function reportExecutionFeedback(token: string, taskId: string, outcome: 'opened' | 'submitted' | 'cancelled' | 'failed' | 'uncertain') {
     try {
       await fetch(`${API_URL}/execution/feedback`, {
@@ -381,6 +418,12 @@ export default function HomeScreen() {
             <Text style={s.name}>NEHA</Text>
             <Text style={s.status}>{mode}  •  CYBERNETIC CORE</Text>
           </View>
+          <TouchableOpacity
+            style={[s.headerBtn, { width: 64, marginRight: 8 }]}
+            onPress={clearAllChat}
+          >
+            <Text style={[s.headerBtnText, { fontSize: 10, letterSpacing: 0.5 }]}>RESET</Text>
+          </TouchableOpacity>
           <TouchableOpacity
             style={s.headerBtn}
             onPress={() => setSettingsVisible(true)}
