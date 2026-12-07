@@ -123,7 +123,6 @@ export default function HomeScreen() {
     const batch = messages.filter(item => item.id !== 'welcome').slice(0, 25);
     if (batch.length < 25) return;
     compactionBusy.current = true;
-    let active = true;
     const compact = async () => {
       try {
         const token = await getAccessToken();
@@ -137,7 +136,7 @@ export default function HomeScreen() {
         });
         const data = await response.json();
         if (!response.ok || data.success !== true) return;
-        if (active) setMessages([{
+        setMessages([{
           id: 'welcome',
           text: "I've reviewed our recent conversation and saved any useful long-term memories. Let's continue.",
           from: 'neha',
@@ -149,7 +148,6 @@ export default function HomeScreen() {
       }
     };
     void compact();
-    return () => { active = false; };
   }, [messages, historyReady]);
 
   async function reportExecutionFeedback(token: string, taskId: string, outcome: 'opened' | 'submitted' | 'cancelled' | 'failed' | 'uncertain') {
