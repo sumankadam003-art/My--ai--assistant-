@@ -41,6 +41,7 @@ export default function HomeScreen() {
   const [loginError, setLoginError] = useState('');
   const [pendingMessage, setPendingMessage] = useState('');
   const chatScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const compactionBusy = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -117,6 +118,40 @@ export default function HomeScreen() {
     }, 400);
     return () => clearTimeout(timer);
   }, [messages, historyReady]);
+  useEffect(() => {
+    if (!historyReady || messages.length < 26 || compactionBusy.current) return;
+    const batch = messages.filter(item => item.id !== 'welcome').slice(0, 25);
+    if (batch.length < 25) return;
+    compactionBusy.current = true;
+    let active = true;
+    const compact = async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) return;
+        const response = await fetch(API_URL + '/chat/compact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ messages: batch.map(item => ({
+            role: item.from === 'user' ? 'user' : 'assistant', content: item.text,
+          })) }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success !== true) return;
+        if (active) setMessages([{
+          id: 'welcome',
+          text: "I've reviewed our recent conversation and saved any useful long-term memories. Let's continue.",
+          from: 'neha',
+        }]);
+      } catch {
+        // Keep the conversation intact; a later message change retries compaction.
+      } finally {
+        compactionBusy.current = false;
+      }
+    };
+    void compact();
+    return () => { active = false; };
+  }, [messages, historyReady]);
+
   async function reportExecutionFeedback(token: string, taskId: string, outcome: 'opened' | 'submitted' | 'cancelled' | 'failed' | 'uncertain') {
     try {
       await fetch(`${API_URL}/execution/feedback`, {
