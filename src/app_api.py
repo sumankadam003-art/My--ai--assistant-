@@ -649,7 +649,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 "failed": ("failed", "not_performed"),
                 "uncertain": ("uncertain", "unverified"),
             }
-            if not isinstance(task_id, str) or not task_id or len(task_id) > 200 or outcome not in feedback_states:
+            if not isinstance(task_id, str) or not task_id or len(task_id) > 200 or not isinstance(outcome, str) or outcome not in feedback_states:
                 self.send_json(400, {"success": False, "error": "A valid task_id and supported outcome are required"})
                 return
             try:
