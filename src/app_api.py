@@ -119,8 +119,9 @@ def _cancel_plan_journal(owner_id, plan):
                 owner_id, f"{plan_id}:{index}", "cancelled",
                 action=action if isinstance(action, str) else None,
             )
-        except ValueError:
+        except (ValueError, OSError):
             # A task that already advanced is not rewritten as cancelled.
+            # A journal I/O failure must not trigger or repeat the action.
             continue
 
 
