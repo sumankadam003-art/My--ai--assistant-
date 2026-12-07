@@ -44,6 +44,7 @@ class ActionBrain:
         registry: Optional[CapabilityRegistry] = None,
         providers: Optional[List[Tuple[str, Callable]]] = None,
         platform: str = "android",
+        catalogue_provider=None,
     ):
         self.registry = registry or DEFAULT_CAPABILITY_REGISTRY
         if providers is not None:
@@ -58,6 +59,15 @@ class ActionBrain:
         if not isinstance(platform, str) or not platform.strip():
             raise ValueError("A supported runtime platform is required.")
         self.platform = platform.strip().lower()
+        self.catalogue_provider = None
+        if catalogue_provider is not None:
+            self.set_catalogue_provider(catalogue_provider)
+
+    def set_catalogue_provider(self, provider):
+        """Inject trusted, application-owned planner metadata."""
+        if not callable(provider):
+            raise TypeError("A trusted capability catalogue provider is required.")
+        self.catalogue_provider = provider
 
     @staticmethod
     def _clean_history(history):
@@ -82,11 +92,23 @@ class ActionBrain:
 
     def _build_prompt(self, request, history):
         catalogue = []
-        for item in self.registry.list_capabilities():
-            if self.platform not in item["platforms"]:
+        source_items = (
+            self.catalogue_provider()
+            if self.catalogue_provider is not None
+            else self.registry.list_capabilities()
+        )
+        for item in source_items:
+            # Unified registry descriptors use capability_id; the legacy
+            # registry uses tool_id. Only trusted built-ins are plannable by
+            # this chat path until connector plans have their own approval route.
+            if item.get("source", "builtin") != "builtin":
+                continue
+            tool_id = item.get("tool_id", item.get("capability_id"))
+            platforms = item.get("platforms", [])
+            if not isinstance(tool_id, str) or self.platform not in platforms:
                 continue
             catalogue.append({
-                "tool_id": item["tool_id"],
+                "tool_id": tool_id,
                 "description": item["description"],
                 "input_schema": item["input_schema"],
             })
