@@ -100,6 +100,9 @@ jobs:
           npx expo prebuild --platform android --no-install --clean
           npx expo-modules-autolinking resolve --platform android
 
+      - name: Compile Android Kotlin sources without packaging an APK
+        run: cd android && ./gradlew :app:compileDebugKotlin --no-daemon
+
 
   repository-hygiene:
     name: Repository secret-file guard
