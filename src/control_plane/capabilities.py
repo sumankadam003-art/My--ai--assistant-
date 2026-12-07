@@ -107,6 +107,18 @@ class UnifiedCapabilityRegistry:
                     seen.add(canonical_id)
         return result
 
+    def planner_catalogue(self):
+        """Return only capabilities that the current chat approval path can execute.
+
+        Connector declarations remain discoverable through list_capabilities(),
+        but are excluded until a concrete connector adapter is registered and
+        the chat approval flow can route connector-specific plans safely.
+        """
+        return [
+            item for item in self.list_capabilities()
+            if item.get("source") == "builtin"
+        ]
+
     def get(self, capability_id):
         if not isinstance(capability_id, str) or not capability_id.strip():
             raise KeyError("A capability ID is required.")
