@@ -9,6 +9,7 @@ try:
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.reasoning import CentralReasoningEngine
     from .control_plane.capabilities import UnifiedCapabilityRegistry
+    from .capability_registry import CapabilityRegistry
 except ImportError:
     from conversation_context import select_relevant_history
     from action_brain import ActionBrain, ActionPlanningError
@@ -16,6 +17,7 @@ except ImportError:
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.reasoning import CentralReasoningEngine
     from control_plane.capabilities import UnifiedCapabilityRegistry
+    from capability_registry import CapabilityRegistry
 
 
 class RequestOrchestrator:
@@ -34,8 +36,11 @@ class RequestOrchestrator:
         self.screen_runtime = screen_runtime or ScreenUnderstandingRuntime()
         # One live, read-only catalogue combines trusted built-ins and app
         # connector declarations. Execution remains with their existing owners.
+        builtin_registry = getattr(self.action_brain, "registry", None)
+        if not isinstance(builtin_registry, CapabilityRegistry):
+            builtin_registry = None
         self.capability_registry = UnifiedCapabilityRegistry(
-            builtin_registry=getattr(self.action_brain, "registry", None),
+            builtin_registry=builtin_registry,
             connector_registry=self.connector_runtime.registry,
         )
         # Feed the planner from the same live trusted catalogue used by
