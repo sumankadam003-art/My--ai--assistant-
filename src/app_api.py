@@ -25,6 +25,7 @@ try:
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
+    from .control_plane.execution_journal import PersistentExecutionJournal
 except ImportError:
     from neha_gateway import NehaGateway
     from request_orchestrator import RequestOrchestrator
@@ -42,6 +43,7 @@ except ImportError:
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
+    from control_plane.execution_journal import PersistentExecutionJournal
 
 # Keep this API on loopback. Do not expose it to a LAN or public interface.
 HOST = os.getenv("NEHA_API_HOST", "127.0.0.1")
@@ -94,6 +96,7 @@ _action_service_lock = threading.Lock()
 # Pending plans survive backend restarts, but expire against wall-clock time.
 # The store persists only validated plan metadata, never credentials or receipts.
 _pending_chat_plans = PersistentPendingPlanStore()
+_execution_journal = PersistentExecutionJournal()
 _pending_chat_plans_lock = threading.Lock()
 _PENDING_CHAT_PLAN_TTL_SECONDS = 120
 _central_approvals = ApprovalStore(ttl_seconds=120)
@@ -422,6 +425,16 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 "cloud_memory_configured": is_cloud_memory_configured(),
             })
             return
+        if self.path == "/execution/history":
+            try:
+                owner = owner_auth.verify_session(self.access_token())
+                events = _execution_journal.list_for_owner(owner["id"])
+                self.send_json(200, {"success": True, "events": events})
+            except AuthorizationError:
+                self.send_json(401, {"success": False, "error": "Login required"})
+            except Exception:
+                self.send_json(500, {"success": False, "error": "Execution history could not be loaded"})
+            return
         if self.path == "/capabilities":
             try:
                 if not owner_auth.verify_session(self.access_token()):
@@ -644,7 +657,10 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 service = get_action_service()
                 steps = _validate_chat_plan(service, pending_plan["steps"])
                 results = []
-                for step in steps:
+                for index, step in enumerate(steps):
+                    task_id = f"{plan_id}:{index}"
+                    _execution_journal.record(owner_id, task_id, "approved", action=step["action"])
+                    _execution_journal.record(owner_id, task_id, "started", action=step["action"])
                     try:
                         approval = _request_builtin_approval(
                             token, step["action"], step["arguments"],
@@ -665,6 +681,19 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                         if step["action"] == "send_sms":
                             result["sms_payload"] = step["arguments"]
                     results.append(result)
+                    status = result.get("status")
+                    if status == "handoff_required":
+                        journal_status, verification = "handoff", "unverified"
+                    elif status == "executed_unverified":
+                        journal_status, verification = "uncertain", "unverified"
+                    elif status in {"completed", "verified"}:
+                        journal_status, verification = "verified", "verified"
+                    else:
+                        journal_status, verification = "failed", "not_performed"
+                    _execution_journal.record(
+                        owner_id, task_id, journal_status,
+                        action=step["action"], verification=verification,
+                    )
                     # A handoff requires the user/device to complete a separate
                     # step; do not continue a multi-step plan past that boundary.
                     if result.get("status") not in {"executed_unverified", "handoff_required"}:
