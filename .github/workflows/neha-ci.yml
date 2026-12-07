@@ -58,6 +58,7 @@ jobs:
               "tests.test_request_orchestrator_connectors",
               "tests.test_local_vision_provider",
               "tests.test_batch_two_recovery",
+              "tests.test_unsupported_app_launch",
           ])
           suite = unittest.TestSuite(
               loader.loadTestsFromName(module) for module in modules
