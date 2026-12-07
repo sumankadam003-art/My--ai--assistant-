@@ -513,7 +513,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             "/chat", "/chat/approve", "/chat/cancel", "/chat/history", "/memory/save", "/memory/load",
             "/actions/approve", "/actions/execute",
             "/connectors/connect", "/connectors/disconnect",
-            "/connectors/approve", "/connectors/execute", "/screen/analyse",
+            "/connectors/approve", "/connectors/execute", "/screen/analyse", "/execution/feedback",
         )
         if self.path not in allowed:
             self.send_json(404, {"error": "Not found"})
@@ -639,6 +639,41 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if self.path == "/execution/feedback":
+            task_id = payload.get("task_id")
+            outcome = payload.get("outcome")
+            feedback_states = {
+                "opened": ("handoff_opened", "unverified"),
+                "submitted": ("submitted_unverified", "unverified"),
+                "cancelled": ("cancelled", "not_performed"),
+                "failed": ("failed", "not_performed"),
+                "uncertain": ("uncertain", "unverified"),
+            }
+            if not isinstance(task_id, str) or not task_id or len(task_id) > 200 or outcome not in feedback_states:
+                self.send_json(400, {"success": False, "error": "A valid task_id and supported outcome are required"})
+                return
+            try:
+                status, verification = feedback_states[outcome]
+                event = _execution_journal.record(
+                    owner_auth.verify_session(token)["id"], task_id, status,
+                    verification=verification,
+                )
+                self.send_json(200, {
+                    "success": True, "event": event,
+                    "message": (
+                        "Android reported that the handoff was submitted; delivery is not verified."
+                        if outcome == "submitted" else
+                        "Android feedback recorded. Opening an app is not proof that the requested task completed."
+                        if outcome == "opened" else
+                        "Android feedback recorded."
+                    ),
+                })
+            except ValueError:
+                self.send_json(409, {"success": False, "error": "Feedback does not match an active handoff or task state"})
+            except Exception:
+                self.send_json(500, {"success": False, "error": "Execution feedback could not be recorded"})
+            return
+
         if self.path == "/chat/approve":
             plan_id = payload.get("plan_id")
             if payload.get("owner_confirmed") is not True or not isinstance(plan_id, str):
@@ -680,6 +715,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                             result["launch_url"] = MOBILE_ACTION_URLS[step["action"]]
                         if step["action"] == "send_sms":
                             result["sms_payload"] = step["arguments"]
+                    result["task_id"] = task_id
                     results.append(result)
                     status = result.get("status")
                     if status == "handoff_required":
