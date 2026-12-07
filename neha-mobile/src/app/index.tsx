@@ -117,6 +117,18 @@ export default function HomeScreen() {
     }, 400);
     return () => clearTimeout(timer);
   }, [messages, historyReady]);
+  async function reportExecutionFeedback(token: string, taskId: string, outcome: 'opened' | 'submitted' | 'cancelled' | 'failed' | 'uncertain') {
+    try {
+      await fetch(`${API_URL}/execution/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ task_id: taskId, outcome }),
+      });
+    } catch {
+      // The journal will retain the last known state; it must not trigger a retry.
+    }
+  }
+
   async function approveChatPlan(planId: string) {
     const token = await getAccessToken();
     if (!token) {
@@ -136,18 +148,32 @@ export default function HomeScreen() {
         throw new Error('Your owner session expired. Sign in again.');
       }
       if (!response.ok) throw new Error(data.error || 'The approved plan could not be completed.');
+      const actionResults: Array<{ task_id?: string; status?: string; action?: string; launch_url?: string }> = Array.isArray(data.action_results) ? data.action_results : [];
       if (data.sms_payload && typeof data.sms_payload.recipient === 'string' && typeof data.sms_payload.message === 'string') {
         const available = await SMS.isAvailableAsync();
         if (!available) throw new Error('No SMS app is available on this device.');
         const smsResult = await SMS.sendSMSAsync([data.sms_payload.recipient], data.sms_payload.message);
+        const smsTask = actionResults.find(item => item.action === 'send_sms' && typeof item.task_id === 'string');
+        if (smsTask?.task_id) {
+          await reportExecutionFeedback(token, smsTask.task_id, smsResult.result === 'cancelled' ? 'cancelled' : 'submitted');
+        }
         const smsNotice = smsResult.result === 'cancelled'
           ? 'SMS composer was cancelled. No message was sent from this flow.'
-          : 'SMS composer opened. Review the recipient and message, then press Send yourself. Neha cannot verify delivery.';
+          : 'Android reported the SMS handoff as submitted. Neha cannot verify delivery.';
         setMessages(old => [...old, { id: String(Date.now()) + '-sms-result', text: smsNotice, from: 'neha' }]);
       }
       if (Array.isArray(data.launch_urls)) {
         for (const url of data.launch_urls) {
-          if (typeof url === 'string') await Linking.openURL(url);
+          if (typeof url !== 'string') continue;
+          try {
+            await Linking.openURL(url);
+            const task = actionResults.find(item => item.launch_url === url && typeof item.task_id === 'string');
+            if (task?.task_id) await reportExecutionFeedback(token, task.task_id, 'opened');
+          } catch {
+            const task = actionResults.find(item => item.launch_url === url && typeof item.task_id === 'string');
+            if (task?.task_id) await reportExecutionFeedback(token, task.task_id, 'failed');
+            setMessages(old => [...old, { id: String(Date.now()) + '-launch-error', text: 'Android could not open the requested app link. The action remains incomplete.', from: 'neha' }]);
+          }
         }
       }
       setMessages(old => [...old, { id: String(Date.now()) + '-plan-result', text: String(data.reply || 'Action plan finished.'), from: 'neha' }]);
