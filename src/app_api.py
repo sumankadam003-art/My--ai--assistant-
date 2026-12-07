@@ -447,6 +447,9 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
         if self.path == "/execution/history":
             try:
                 owner = owner_auth.verify_session(self.access_token())
+                if not owner:
+                    self.send_json(401, {"success": False, "error": "Login required"})
+                    return
                 events = _execution_journal.list_for_owner(owner["id"])
                 self.send_json(200, {"success": True, "events": events})
             except AuthorizationError:
