@@ -529,7 +529,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             self.send_json(200 if revoked else 401, {"success": bool(revoked)})
             return
         allowed = (
-            "/chat", "/chat/approve", "/chat/cancel", "/chat/history", "/memory/save", "/memory/load",
+            "/chat", "/chat/approve", "/chat/cancel", "/chat/history", "/chat/compact", "/memory/save", "/memory/load",
             "/actions/approve", "/actions/execute",
             "/connectors/connect", "/connectors/disconnect",
             "/connectors/approve", "/connectors/execute", "/screen/analyse", "/execution/feedback",
@@ -819,6 +819,26 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 cancelled_plan = _pending_chat_plans.pop(owner_id, None)
             _cancel_plan_journal(owner_id, cancelled_plan)
             self.send_json(200, {"success": True, "cancelled": True})
+            return
+
+        if self.path == "/chat/compact":
+            messages = payload.get("messages")
+            if not isinstance(messages, list) or not 1 <= len(messages) <= 25:
+                self.send_json(400, {"success": False, "error": "A batch of 1–25 messages is required"})
+                return
+            owner = owner_auth.verify_session(token)
+            memory_owner = NEHA_CLOUD_OWNER_ID
+            if not memory_owner or owner.get("id") != owner_auth.owner_id:
+                self.send_json(503, {"success": False, "error": "Persistent memory is not configured"})
+                return
+            result = gateway.extract_and_save_memories(messages, memory_owner)
+            if not result.get("success"):
+                self.send_json(503, {"success": False, "error": "Memory extraction or saving failed; chat was preserved"})
+                return
+            if not chat_history.save_history([]):
+                self.send_json(500, {"success": False, "error": "Memories saved, but chat history could not be cleared"})
+                return
+            self.send_json(200, {"success": True, "saved": result.get("saved", 0), "cleared": True})
             return
 
         if self.path == "/chat/history":
