@@ -14,15 +14,16 @@ import uuid
 
 
 STATUSES = frozenset({
-    "planned", "approved", "started", "handoff", "verified",
+    "planned", "approved", "started", "handoff", "handoff_opened", "submitted_unverified", "verified",
     "failed", "uncertain", "cancelled",
 })
 _TRANSITIONS = {
     "planned": {"approved", "cancelled", "failed"},
     "approved": {"started", "cancelled", "failed"},
     "started": {"handoff", "verified", "failed", "uncertain"},
-    "handoff": {"verified", "failed", "uncertain", "cancelled"},
-    "verified": set(), "failed": set(), "uncertain": set(), "cancelled": set(),
+    "handoff": {"handoff_opened", "submitted_unverified", "verified", "failed", "uncertain", "cancelled"},
+    "handoff_opened": {"submitted_unverified", "verified", "failed", "uncertain", "cancelled"},
+    "submitted_unverified": set(), "verified": set(), "failed": set(), "uncertain": set(), "cancelled": set(),
 }
 
 
