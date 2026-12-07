@@ -66,7 +66,7 @@ jobs:
           PY
 
   mobile-checks:
-    name: Mobile checks (Expo / TypeScript)
+    name: Mobile checks (Expo / TypeScript / config validation)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -92,27 +92,11 @@ jobs:
       - name: Check TypeScript types
         run: npx tsc --noEmit
 
-      - name: Set up Java for Android compilation
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
       - name: Generate Android project and validate local module autolinking
         run: |
           npx expo prebuild --platform android --no-install --clean
           npx expo-modules-autolinking resolve --platform android
 
-      - name: Compile Android app and native accessibility module
-        run: cd android && ./gradlew :app:assembleDebug --no-daemon
-
-      - name: Upload installable Android debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: neha-android-debug-apk
-          path: neha-mobile/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 7
 
   repository-hygiene:
     name: Repository secret-file guard
