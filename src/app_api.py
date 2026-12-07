@@ -106,6 +106,24 @@ _central_execution_engine = None
 _central_execution_engine_auth = None
 
 
+def _cancel_plan_journal(owner_id, plan):
+    """Record cancellation only for plan steps that are still pending."""
+    plan_id = plan.get("plan_id") if isinstance(plan, dict) else None
+    steps = plan.get("steps", []) if isinstance(plan, dict) else []
+    if not isinstance(plan_id, str) or not isinstance(steps, list):
+        return
+    for index, step in enumerate(steps):
+        action = step.get("action") if isinstance(step, dict) else None
+        try:
+            _execution_journal.record(
+                owner_id, f"{plan_id}:{index}", "cancelled",
+                action=action if isinstance(action, str) else None,
+            )
+        except ValueError:
+            # A task that already advanced is not rewritten as cancelled.
+            continue
+
+
 def get_central_authorization():
     global _central_authorization, _central_authorization_auth
     if _central_authorization is None or _central_authorization_auth is not owner_auth:
@@ -683,8 +701,12 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             owner_id = owner["id"]
             with _pending_chat_plans_lock:
                 stored = _pending_chat_plans.get(owner_id)
-                if not stored or stored.get("plan_id") != plan_id or stored["expires_at"] <= time.time():
-                    _pending_chat_plans.pop(owner_id, None)
+                if not stored or stored.get("plan_id") != plan_id:
+                    self.send_json(409, {"success": False, "error": "This action plan is no longer pending"})
+                    return
+                if stored["expires_at"] <= time.time():
+                    expired_plan = _pending_chat_plans.pop(owner_id)
+                    _cancel_plan_journal(owner_id, expired_plan)
                     self.send_json(409, {"success": False, "error": "This action plan expired or is no longer pending"})
                     return
                 pending_plan = _pending_chat_plans.pop(owner_id)
@@ -793,7 +815,8 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 if not stored or stored.get("plan_id") != plan_id:
                     self.send_json(409, {"success": False, "cancelled": False, "error": "This action plan is no longer pending"})
                     return
-                _pending_chat_plans.pop(owner_id, None)
+                cancelled_plan = _pending_chat_plans.pop(owner_id, None)
+            _cancel_plan_journal(owner_id, cancelled_plan)
             self.send_json(200, {"success": True, "cancelled": True})
             return
 
