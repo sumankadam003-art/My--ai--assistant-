@@ -35,6 +35,9 @@ class PersistentExecutionJournal:
         ))
         self._lock = RLock()
         self._events = self._load()
+        # A process restart means any task left in "started" may have caused
+        # a side effect before the crash. Reconcile it as uncertain; never retry.
+        self.recover_interrupted()
 
     def _load(self):
         try:
@@ -122,6 +125,27 @@ class PersistentExecutionJournal:
                 self._events.pop()
                 raise
             return dict(event)
+
+    def recover_interrupted(self):
+        """Mark every crash-interrupted started task uncertain, without retrying it."""
+        with self._lock:
+            latest = {}
+            for event in self._events:
+                latest[(event["owner_id"], event["task_id"])] = event
+            recovered = []
+            for (owner_id, task_id), event in latest.items():
+                if event["status"] != "started":
+                    continue
+                try:
+                    recovered.append(self.record(
+                        owner_id, task_id, "uncertain",
+                        action=event.get("action"), verification="unverified",
+                    ))
+                except OSError:
+                    # Leave the started event intact. A later restart can retry
+                    # this metadata reconciliation, but never the original action.
+                    continue
+            return recovered
 
     def list_for_owner(self, owner_id, limit=100):
         if not isinstance(owner_id, str) or not owner_id:
