@@ -876,6 +876,14 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     self.send_json(400, {"reply": "That action is not currently enabled.", "route": "planning_error"})
                     return
                 plan_id = secrets.token_urlsafe(24)
+                # Establish every task in the journal before making the plan
+                # visible as pending. Approval can then only advance a task
+                # from the required initial "planned" state.
+                for index, step in enumerate(validated):
+                    _execution_journal.record(
+                        owner_id, f"{plan_id}:{index}", "planned",
+                        action=step["action"],
+                    )
                 with _pending_chat_plans_lock:
                     _pending_chat_plans[owner_id] = {
                         "plan_id": plan_id,
