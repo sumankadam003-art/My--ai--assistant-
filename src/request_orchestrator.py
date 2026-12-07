@@ -20,6 +20,41 @@ except ImportError:
     from capability_registry import CapabilityRegistry
 
 
+import re
+
+# Explicit app-launch requests outside the trusted launch catalogue must not
+# fall through to a conversational model that might claim to open the app.
+_SUPPORTED_LAUNCH_APP_NAMES = {
+    "youtube", "google", "gmail", "maps", "google maps", "instagram",
+}
+_APP_LAUNCH_REQUEST = re.compile(
+    r"^\s*(?:(?:please|can you|could you|would you)\s+)*"
+    r"(?:open|launch|start|run)\s+(?:the\s+)?(?P<target>.+?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def unsupported_app_launch_message(message):
+    """Return a safe rejection for explicit unsupported '<name> app' requests."""
+    if not isinstance(message, str):
+        return None
+    match = _APP_LAUNCH_REQUEST.match(message)
+    if not match:
+        return None
+    target = match.group("target").strip().rstrip(".!?")
+    if not target.lower().endswith(" app"):
+        return None
+    app_name = target[:-4].strip()
+    if not app_name or app_name.lower() in {"an", "the", "this", "that"}:
+        return None
+    if app_name.casefold() in _SUPPORTED_LAUNCH_APP_NAMES:
+        return None
+    return (
+        f"Neha doesn't currently have a supported launch integration for {app_name}. "
+        "No launch was attempted."
+    )
+
+
 class RequestOrchestrator:
     """Route chat to the conversation gateway or the isolated action planner."""
 
@@ -94,6 +129,25 @@ class RequestOrchestrator:
 
     def handle(self, message, history=None, user_id=None):
         """Preserve the API contract while routing through the central planner."""
+        unsupported_message = unsupported_app_launch_message(message)
+        if unsupported_message:
+            return {
+                "route": "unsupported",
+                "reply": unsupported_message,
+                "plan": {
+                    "status": "unsupported",
+                    "message": unsupported_message,
+                    "steps": [],
+                    "missing_fields": [],
+                },
+                "steps": [],
+                "task": {
+                    "route": "unsupported",
+                    "status": "unsupported",
+                    "message": unsupported_message,
+                    "steps": [],
+                },
+            }
         if self.reasoning_engine is None:
             self.reasoning_engine = CentralReasoningEngine(
                 gateway=self.gateway, action_brain=self.action_brain,
