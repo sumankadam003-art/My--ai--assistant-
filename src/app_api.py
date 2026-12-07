@@ -24,6 +24,7 @@ try:
     from .control_plane.execution import CentralExecutionEngine
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
+    from .control_plane.task_store import PersistentPendingPlanStore
 except ImportError:
     from neha_gateway import NehaGateway
     from request_orchestrator import RequestOrchestrator
@@ -40,6 +41,7 @@ except ImportError:
     from control_plane.execution import CentralExecutionEngine
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
+    from control_plane.task_store import PersistentPendingPlanStore
 
 # Keep this API on loopback. Do not expose it to a LAN or public interface.
 HOST = os.getenv("NEHA_API_HOST", "127.0.0.1")
@@ -89,7 +91,9 @@ request_orchestrator = RequestOrchestrator(
 )
 _action_service = None
 _action_service_lock = threading.Lock()
-_pending_chat_plans = {}
+# Pending plans survive backend restarts, but expire against wall-clock time.
+# The store persists only validated plan metadata, never credentials or receipts.
+_pending_chat_plans = PersistentPendingPlanStore()
 _pending_chat_plans_lock = threading.Lock()
 _PENDING_CHAT_PLAN_TTL_SECONDS = 120
 _central_approvals = ApprovalStore(ttl_seconds=120)
@@ -631,7 +635,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             owner_id = owner["id"]
             with _pending_chat_plans_lock:
                 stored = _pending_chat_plans.get(owner_id)
-                if not stored or stored.get("plan_id") != plan_id or stored["expires_at"] <= time.monotonic():
+                if not stored or stored.get("plan_id") != plan_id or stored["expires_at"] <= time.time():
                     _pending_chat_plans.pop(owner_id, None)
                     self.send_json(409, {"success": False, "error": "This action plan expired or is no longer pending"})
                     return
@@ -847,7 +851,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     _pending_chat_plans[owner_id] = {
                         "plan_id": plan_id,
                         "steps": validated,
-                        "expires_at": time.monotonic() + _PENDING_CHAT_PLAN_TTL_SECONDS,
+                        "expires_at": time.time() + _PENDING_CHAT_PLAN_TTL_SECONDS,
                     }
                 response_data["pending_plan"] = {
                     "plan_id": plan_id,
