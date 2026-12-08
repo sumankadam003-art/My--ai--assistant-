@@ -541,7 +541,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             adapters={
                 "app_connector": app_api._execute_app_connector,
                 "android": app_api._execute_builtin_action,
-                "python": app_api._execute_builtin_action,
+                "python": app_api._execute_python,
             },
         )
 
