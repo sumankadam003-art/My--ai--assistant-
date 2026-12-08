@@ -101,7 +101,7 @@ class ActionBrain:
             # Unified registry descriptors use capability_id; the legacy
             # registry uses tool_id. Only trusted built-ins are plannable by
             # this chat path until connector plans have their own approval route.
-            if item.get("source", "builtin") != "builtin":
+            if item.get("source", "builtin") not in {"builtin", "toolbox"}:
                 continue
             tool_id = item.get("tool_id", item.get("capability_id"))
             platforms = item.get("platforms", [])
@@ -209,16 +209,41 @@ class ActionBrain:
             arguments = step.get("arguments")
             if not isinstance(tool_id, str) or not isinstance(arguments, Mapping):
                 raise ActionPlanningError("A plan step must contain a tool ID and JSON arguments.")
+            source = "builtin"
             try:
                 capability = self.registry.get(tool_id)
                 if self.platform not in capability.platforms:
                     raise ActionPlanningError("A selected capability is unavailable on this platform.")
                 self.registry.validate_arguments(tool_id, arguments)
-            except (UnknownCapabilityError, InvalidCapabilityArguments) as error:
+                legacy_action = capability.legacy_action
+            except UnknownCapabilityError:
+                # Toolbox descriptors come only from the application-injected
+                # trusted catalogue. The model cannot supply handler metadata.
+                catalogue = self.catalogue_provider() if self.catalogue_provider is not None else []
+                descriptor = next((
+                    item for item in catalogue
+                    if item.get("capability_id", item.get("tool_id")) == tool_id
+                    and item.get("source") == "toolbox"
+                ), None)
+                if descriptor is None:
+                    raise ActionPlanningError("This capability is not registered.") from None
+                if self.platform not in descriptor.get("platforms", []):
+                    raise ActionPlanningError("A selected capability is unavailable on this platform.")
+                try:
+                    from .control_plane.execution import _validate_json_schema
+                except ImportError:
+                    from control_plane.execution import _validate_json_schema
+                try:
+                    _validate_json_schema(descriptor.get("input_schema"), arguments)
+                except (TypeError, ValueError):
+                    raise ActionPlanningError("Capability arguments failed trusted schema validation.") from None
+                source = "toolbox"
+                legacy_action = ""
+            except InvalidCapabilityArguments as error:
                 raise ActionPlanningError(str(error)) from None
             validated_steps.append({
-                "tool_id": capability.tool_id,
-                "legacy_action": capability.legacy_action,
+                "tool_id": tool_id,
+                "legacy_action": legacy_action,
                 "arguments": dict(arguments),
             })
 
