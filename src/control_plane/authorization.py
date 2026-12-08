@@ -66,6 +66,12 @@ class CentralAuthorizationService:
                 from control_plane.execution import _validate_json_schema
             _validate_json_schema(descriptor.get("input_schema"), arguments)
             return
+        if source == "toolbox":
+            validator = getattr(self.capability_registry, "validate_toolbox_arguments", None)
+            if not callable(validator):
+                raise CapabilityAuthorizationError("Toolbox argument validation is unavailable.")
+            validator(capability_id, arguments)
+            return
         raise CapabilityAuthorizationError("Capability source is not trusted.")
 
     @staticmethod
