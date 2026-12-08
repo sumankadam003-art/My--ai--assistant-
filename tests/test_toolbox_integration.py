@@ -261,6 +261,24 @@ def test_high_risk_toolbox_profile_requires_single_use_owner_approval(tmp_path):
         )
 
 
+@pytest.mark.parametrize(
+    ("risk", "requires_approval", "expected"),
+    [
+        ("low", False, False),
+        ("medium", False, True),
+        ("high", False, True),
+        ("critical", False, True),
+        ("unknown", False, True),
+        ("low", True, True),
+    ],
+)
+def test_central_authorization_approval_policy(risk, requires_approval, expected):
+    assert CentralAuthorizationService._requires_approval({
+        "risk": risk,
+        "requires_approval": requires_approval,
+    }) is expected
+
+
 def test_runtime_never_imports_arbitrary_manifest_handler(tmp_path):
     import json as json_module
     from pathlib import Path
