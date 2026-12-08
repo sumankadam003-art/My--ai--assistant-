@@ -10,6 +10,7 @@ try:
     from .control_plane.reasoning import CentralReasoningEngine
     from .control_plane.capabilities import UnifiedCapabilityRegistry
     from .capability_registry import CapabilityRegistry
+    from .toolbox.registry import load_toolbox
 except ImportError:
     from conversation_context import select_relevant_history
     from action_brain import ActionBrain, ActionPlanningError
@@ -18,6 +19,7 @@ except ImportError:
     from control_plane.reasoning import CentralReasoningEngine
     from control_plane.capabilities import UnifiedCapabilityRegistry
     from capability_registry import CapabilityRegistry
+    from toolbox.registry import load_toolbox
 
 
 import re
@@ -60,7 +62,7 @@ class RequestOrchestrator:
 
     def __init__(
         self, gateway=None, action_brain=None, *,
-        connector_runtime=None, screen_runtime=None,
+        connector_runtime=None, screen_runtime=None, toolbox_registry=None,
     ):
         self.gateway = gateway or NehaGateway()
         self.action_brain = action_brain or ActionBrain()
@@ -74,9 +76,11 @@ class RequestOrchestrator:
         builtin_registry = getattr(self.action_brain, "registry", None)
         if not isinstance(builtin_registry, CapabilityRegistry):
             builtin_registry = None
+        self.toolbox_registry = toolbox_registry or load_toolbox()
         self.capability_registry = UnifiedCapabilityRegistry(
             builtin_registry=builtin_registry,
             connector_registry=self.connector_runtime.registry,
+            toolbox_registry=self.toolbox_registry,
         )
         # Feed the planner from the same live trusted catalogue used by
         # capability discovery. The catalogue deliberately excludes connector
