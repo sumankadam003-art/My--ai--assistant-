@@ -3,6 +3,7 @@ import json
 import pytest
 
 from src.action_brain import ActionBrain
+from src import app_api
 from src.capability_registry import CapabilityRegistry
 from src.control_plane.authorization import (
     CentralAuthorizationService,
@@ -281,3 +282,30 @@ def test_runtime_never_imports_arbitrary_manifest_handler(tmp_path):
     assert not runtime.supports("utility.untrusted")
     with pytest.raises(ValueError):
         runtime.execute("utility.untrusted", {"expression": "1 + 1"})
+
+
+def test_chat_plan_validation_accepts_only_registered_allowlisted_toolbox_tools():
+    validated = app_api._validate_chat_plan(
+        None,
+        [{
+            "tool_id": "utility.calculator",
+            "legacy_action": "",
+            "arguments": {"expression": "4 * 5"},
+        }],
+    )
+
+    assert validated == [{
+        "tool_id": "utility.calculator",
+        "target": "python",
+        "arguments": {"expression": "4 * 5"},
+        "source": "toolbox",
+    }]
+
+    with pytest.raises(ValueError):
+        app_api._validate_chat_plan(
+            None,
+            [{
+                "tool_id": "utility.untrusted",
+                "arguments": {"expression": "4 * 5"},
+            }],
+        )
