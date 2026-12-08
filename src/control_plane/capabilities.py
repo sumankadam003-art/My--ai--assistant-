@@ -8,6 +8,11 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
 try:
+    from ..toolbox.registry import ToolboxRegistry
+except ImportError:
+    from toolbox.registry import ToolboxRegistry
+
+try:
     from ..capability_registry import DEFAULT_CAPABILITY_REGISTRY
 except ImportError:
     from capability_registry import DEFAULT_CAPABILITY_REGISTRY
@@ -29,6 +34,12 @@ class CapabilityDescriptor:
     risk: str = "unknown"
     requires_approval: bool = True
     input_schema: Optional[Mapping[str, Any]] = None
+    output_schema: Optional[Mapping[str, Any]] = None
+    execution_target: str = ""
+    read_only: bool = False
+    reversible: bool = False
+    idempotent: bool = False
+    timeout_seconds: int = 15
 
     def to_dict(self):
         return {
@@ -42,6 +53,12 @@ class CapabilityDescriptor:
             "risk": self.risk,
             "requires_approval": self.requires_approval,
             "input_schema": deepcopy(self.input_schema),
+            "output_schema": deepcopy(self.output_schema),
+            "execution_target": self.execution_target,
+            "read_only": self.read_only,
+            "reversible": self.reversible,
+            "idempotent": self.idempotent,
+            "timeout_seconds": self.timeout_seconds,
         }
 
 
@@ -54,12 +71,13 @@ class UnifiedCapabilityRegistry:
     discovery interface without moving execution or security policy.
     """
 
-    def __init__(self, *, builtin_registry=None, connector_registry=None):
+    def __init__(self, *, builtin_registry=None, connector_registry=None, toolbox_registry=None):
         self.builtin_registry = (
             builtin_registry if builtin_registry is not None
             else DEFAULT_CAPABILITY_REGISTRY
         )
         self.connector_registry = connector_registry
+        self.toolbox_registry = toolbox_registry
 
     def list_capabilities(self):
         result = []
@@ -82,6 +100,34 @@ class UnifiedCapabilityRegistry:
                 )
             result.append(descriptor.to_dict())
             seen.add(descriptor.capability_id)
+
+        if self.toolbox_registry is not None:
+            for profile in self.toolbox_registry.list_profiles():
+                canonical_id = profile["tool_id"]
+                if canonical_id in seen:
+                    raise DuplicateCapabilityError(
+                        "Duplicate canonical capability ID: " + canonical_id
+                    )
+                target = profile["execution_target"]
+                platforms = ("android", "termux") if target == "python" else (target,)
+                descriptor = CapabilityDescriptor(
+                    capability_id=canonical_id,
+                    source="toolbox",
+                    description=profile["description"],
+                    platforms=platforms,
+                    required_permissions=tuple(profile["required_permissions"]),
+                    risk=profile["risk"],
+                    requires_approval=profile["requires_approval"],
+                    input_schema=profile["input_schema"],
+                    output_schema=profile["output_schema"],
+                    execution_target=target,
+                    read_only=profile["read_only"],
+                    reversible=profile["reversible"],
+                    idempotent=profile["idempotent"],
+                    timeout_seconds=profile["timeout_seconds"],
+                )
+                result.append(descriptor.to_dict())
+                seen.add(canonical_id)
 
         if self.connector_registry is not None:
             for app in self.connector_registry.list_apps():
@@ -116,7 +162,7 @@ class UnifiedCapabilityRegistry:
         """
         return [
             item for item in self.list_capabilities()
-            if item.get("source") == "builtin"
+            if item.get("source") in {"builtin", "toolbox"}
         ]
 
     def get(self, capability_id):
@@ -126,6 +172,18 @@ class UnifiedCapabilityRegistry:
             if item["capability_id"] == capability_id:
                 return item
         raise KeyError("Capability is not registered.")
+
+    def validate_toolbox_arguments(self, capability_id, arguments):
+        """Validate Toolbox input against its owner-installed manifest schema."""
+        item = self.get(capability_id)
+        if item["source"] != "toolbox":
+            raise ValueError("Capability is not a Toolbox tool.")
+        try:
+            from .execution import _validate_json_schema
+        except ImportError:
+            from control_plane.execution import _validate_json_schema
+        _validate_json_schema(item.get("input_schema"), arguments)
+        return True
 
     def validate_builtin_arguments(self, capability_id, arguments):
         """Delegate schema validation only for built-ins; connectors own theirs."""
