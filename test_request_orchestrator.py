@@ -17,8 +17,10 @@ class RequestOrchestratorTests(unittest.TestCase):
         provider = self.brain.set_catalogue_provider.call_args.args[0]
         catalogue = provider()
         self.assertTrue(catalogue)
-        self.assertTrue(all(item["source"] == "builtin" for item in catalogue))
+        self.assertTrue(all(item["source"] in {"builtin", "toolbox"} for item in catalogue))
         self.assertTrue(any(item["capability_id"] == "app.youtube.open" for item in catalogue))
+        self.assertTrue(any(item["capability_id"] == "utility.calculator" for item in catalogue))
+        self.assertTrue(any(item["capability_id"] == "system.date_today" for item in catalogue))
 
     def test_normal_conversation_uses_gateway_and_passes_history_and_user(self):
         self.brain.plan.return_value = {
