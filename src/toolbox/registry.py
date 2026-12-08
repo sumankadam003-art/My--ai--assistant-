@@ -133,7 +133,7 @@ def _load_profile(manifest_path: Path) -> ToolProfile:
             raise ToolboxError(field + " must be a non-empty short string.")
     if not isinstance(data["handler"], str) or not _HANDLER_RE.fullmatch(data["handler"]):
         raise ToolboxError("Handler must use the module:function format.")
-    if data["execution_target"] not in _ALLOWED_TARGETS:
+    if not isinstance(data["execution_target"], str) or data["execution_target"] not in _ALLOWED_TARGETS:
         raise ToolboxError("Unsupported execution target.")
     permissions = data["required_permissions"]
     if (
@@ -142,14 +142,14 @@ def _load_profile(manifest_path: Path) -> ToolProfile:
         or len(set(permissions)) != len(permissions)
     ):
         raise ToolboxError("Required permissions must be unique non-empty strings.")
-    if data["risk"] not in _ALLOWED_RISKS:
+    if not isinstance(data["risk"], str) or data["risk"] not in _ALLOWED_RISKS:
         raise ToolboxError("Tool risk must be low, medium, high, or critical.")
     for field in ("requires_approval", "read_only", "reversible", "idempotent"):
         if not isinstance(data[field], bool):
             raise ToolboxError(field + " must be a boolean.")
     if data["risk"] in {"high", "critical"} and data["requires_approval"] is not True:
         raise ToolboxError("High-risk tools must require owner approval.")
-    if data["timeout_seconds"] not in range(1, 121):
+    if (not isinstance(data["timeout_seconds"], int) or isinstance(data["timeout_seconds"], bool) or data["timeout_seconds"] not in range(1, 121)):
         raise ToolboxError("Tool timeout must be between 1 and 120 seconds.")
     _check_schema(data["input_schema"], "input_schema")
     _check_schema(data["output_schema"], "output_schema")
@@ -207,20 +207,13 @@ class ToolboxRegistry:
             try:
                 profile = _load_profile(manifest_path)
                 if profile.tool_id in profiles:
+                    # Fail closed: remove the first profile too. Neither
+                    # package wins a duplicate-ID collision.
+                    profiles.pop(profile.tool_id, None)
                     raise ToolboxError("Duplicate tool ID; neither duplicate is trusted.")
                 profiles[profile.tool_id] = profile
             except ToolboxError as exc:
                 errors.append({"package": package_dir.name, "error": str(exc)})
-
-        # If duplicate IDs exist, remove the previously accepted profile too.
-        duplicate_ids = set()
-        for error in errors:
-            if error["error"].startswith("Duplicate tool ID"):
-                for tool_id, profile in list(profiles.items()):
-                    if Path(profile.package_dir).name == error["package"]:
-                        duplicate_ids.add(tool_id)
-        for tool_id in duplicate_ids:
-            profiles.pop(tool_id, None)
 
         self._profiles = profiles
         self._errors = errors
