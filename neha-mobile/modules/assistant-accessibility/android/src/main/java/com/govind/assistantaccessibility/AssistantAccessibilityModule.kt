@@ -47,8 +47,6 @@ class AssistantAccessibilityModule : Module() {
         putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf(NEHA_START_SCRIPT))
         putExtra("com.termux.RUN_COMMAND_WORKDIR", NEHA_PROJECT)
         putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-        putExtra("com.termux.RUN_COMMAND_COMMAND_LABEL", "Start Neha backend")
-        putExtra("com.termux.RUN_COMMAND_COMMAND_DESCRIPTION", "Starts the local Neha API if it is not already running.")
       }
       val started = context.startService(intent)
       if (started == null) {
