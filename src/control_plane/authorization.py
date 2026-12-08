@@ -76,11 +76,11 @@ class CentralAuthorizationService:
 
     @staticmethod
     def _requires_approval(descriptor):
-        # Unknown risk is treated conservatively; it never silently becomes
-        # an approval-free action.
+        # Unknown risk is treated conservatively; medium and above always
+        # require a separate, single-use owner approval receipt.
         return (
             descriptor.get("requires_approval") is True
-            or descriptor.get("risk", "unknown") in {"unknown", "high", "critical"}
+            or descriptor.get("risk", "unknown") in {"unknown", "medium", "high", "critical"}
         )
 
     def _owner_and_policy(self, access_token, descriptor):

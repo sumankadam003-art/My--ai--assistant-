@@ -157,8 +157,8 @@ def _load_profile(manifest_path: Path) -> ToolProfile:
     for field in ("requires_approval", "read_only", "reversible", "idempotent"):
         if not isinstance(data[field], bool):
             raise ToolboxError(field + " must be a boolean.")
-    if data["risk"] in {"high", "critical"} and data["requires_approval"] is not True:
-        raise ToolboxError("High-risk tools must require owner approval.")
+    if data["risk"] in {"medium", "high", "critical"} and data["requires_approval"] is not True:
+        raise ToolboxError("Medium-, high-, and critical-risk tools must require owner approval.")
     if (not isinstance(data["timeout_seconds"], int) or isinstance(data["timeout_seconds"], bool) or data["timeout_seconds"] not in range(1, 121)):
         raise ToolboxError("Tool timeout must be between 1 and 120 seconds.")
     _check_schema(data["input_schema"], "input_schema")
