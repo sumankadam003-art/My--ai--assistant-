@@ -216,7 +216,7 @@ def test_high_risk_toolbox_profile_requires_single_use_owner_approval(tmp_path):
     import json as json_module
     from pathlib import Path
 
-    source = Path(__file__).parent / "toolbox" / "packages" / "calculator" / "manifest.json"
+    source = Path(__file__).parents[1] / "src" / "toolbox" / "packages" / "calculator" / "manifest.json"
     manifest = json_module.loads(source.read_text(encoding="utf-8"))
     manifest.update({
         "tool_id": "utility.test_approval",
