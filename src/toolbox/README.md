@@ -1,45 +1,65 @@
-# Neha Toolbox (foundation)
+# Neha Toolbox
 
-Toolbox is an additive catalogue for owner-installed tool packages. It does not
-replace the existing CapabilityRegistry, ActionBrain, authorization service,
-or CentralExecutionEngine.
+Toolbox adds a validated tool catalogue to Neha's existing capability, planning,
+authorization, and central execution pipeline. It does not replace those systems.
 
 ## Package layout
 
-Each tool lives in its own directory under `src/toolbox/packages/`:
+Each tool has its own directory under `src/toolbox/packages/`:
 
 ```text
 packages/
   date_today/
     manifest.json
-    <module>.py
+    date_today.py
   calculator/
     manifest.json
-    <module>.py
+    calculator.py
 ```
 
-A manifest is the tool's profile: stable ID, description, input/output schemas,
-execution target, permissions, risk, approval requirement, and handler
-reference. IDs must be unique.
+A manifest declares a stable tool ID, description, input/output schemas,
+execution target, permissions, risk, approval requirement, and handler reference.
 
-## Current boundary
+## Integrated execution boundary
 
-This foundation only discovers and validates JSON profiles. It deliberately
-does **not** import or execute `handler.py`. A manifest is untrusted metadata,
-not permission to run code. The next integration stage must route approved
-profiles through Neha's existing authorization and execution path and define
-how trusted handlers are installed.
+- `ToolboxRegistry` discovers and validates manifests. It never imports handlers.
+- `UnifiedCapabilityRegistry` exposes validated Toolbox metadata to discovery.
+- `ActionBrain` can plan only IDs in the trusted catalogue and validates arguments.
+- `CentralAuthorizationService` enforces owner identity, permissions, and approval.
+- `CentralExecutionEngine` checks the declared execution target before dispatch.
+- `ToolboxRuntime` validates input and output schemas and executes only handlers
+  explicitly registered in the application-owned allowlist.
 
-Do not install third-party or unknown handler code in the backend process.
-Python modules execute with the backend's privileges; a future third-party
-tool system needs an actual isolation boundary, not just a manifest check.
+The manifest's `handler` value is never dynamically imported or evaluated.
+Adding a new executable handler requires a deliberate code change to the
+application allowlist and corresponding tests. Unknown or third-party handler
+references remain non-executable.
 
-## Add a profile
+Low-risk tools may execute without a separate approval receipt only after the
+chat plan itself has received explicit owner confirmation. Medium, high, and
+critical risk tools require a central one-time approval receipt. Permissions
+are checked against Neha's existing owner permission policy.
 
-1. Create a new directory under `packages/`.
-2. Add a `manifest.json` using the schema-version-1 profile format.
-3. Add the handler implementation for later trusted integration.
-4. Reload Toolbox and inspect both registered profiles and validation errors.
+## Current first-party tools
 
-Toolbox currently does not make a profile executable or expose it to the chat
-planner. Existing Neha actions remain unchanged.
+- `utility.calculator`: bounded arithmetic evaluator; no Python eval/exec.
+- `system.date_today`: returns the backend runtime's local ISO date and timezone.
+
+These tools run through the same planner, owner authorization, execution engine,
+and execution journal as the rest of Neha. Android actions retain their existing
+handoff and verification rules.
+
+## Adding a tool
+
+1. Add a package directory and a schema-version-1 `manifest.json`.
+2. Add implementation code and focused unit tests.
+3. Review its permissions, risk, approval policy, input/output schemas, and
+   execution target.
+4. Add its exact handler reference to the application-owned allowlist in
+   `src/toolbox/runtime.py`.
+5. Add integration tests for planning, authorization, target enforcement,
+   runtime output validation, and failure behavior.
+
+Never install unknown handler code directly into the backend process. Python
+modules run with backend privileges; a manifest validation check is not a
+sandbox or isolation boundary.
