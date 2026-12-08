@@ -12,7 +12,7 @@ Each tool lives in its own directory under `src/toolbox/packages/`:
 packages/
   date_today/
     manifest.json
-    handler.py
+    <module>.py
   calculator/
     manifest.json
     handler.py
