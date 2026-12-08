@@ -9,6 +9,14 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
+private const val TERMUX_PACKAGE = "com.termux"
+private const val TERMUX_SERVICE = "com.termux.app.RunCommandService"
+private const val TERMUX_ACTION = "com.termux.RUN_COMMAND"
+private const val TERMUX_HOME = "/data/data/com.termux/files/home"
+private const val TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash"
+private const val NEHA_PROJECT = "$TERMUX_HOME/My--ai--assistant-"
+private const val NEHA_START_SCRIPT = "$NEHA_PROJECT/scripts/start_neha_backend.sh"
+
 class AssistantAccessibilityModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("AssistantAccessibility")
@@ -29,6 +37,24 @@ class AssistantAccessibilityModule : Module() {
     AsyncFunction("openAccessibilitySettings") {
       val context = appContext.reactContext ?: throw IllegalStateException("Android context unavailable.")
       context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    AsyncFunction("startBackend") {
+      val context = appContext.reactContext ?: throw IllegalStateException("Android context unavailable.")
+      val intent = Intent(TERMUX_ACTION).apply {
+        setClassName(TERMUX_PACKAGE, TERMUX_SERVICE)
+        putExtra("com.termux.RUN_COMMAND_PATH", TERMUX_BASH)
+        putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf(NEHA_START_SCRIPT))
+        putExtra("com.termux.RUN_COMMAND_WORKDIR", NEHA_PROJECT)
+        putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+        putExtra("com.termux.RUN_COMMAND_COMMAND_LABEL", "Start Neha backend")
+        putExtra("com.termux.RUN_COMMAND_COMMAND_DESCRIPTION", "Starts the local Neha API if it is not already running.")
+      }
+      val started = context.startService(intent)
+      if (started == null) {
+        throw IllegalStateException("Termux did not accept the backend startup request. Check that Termux is installed and RUN_COMMAND permission is granted.")
+      }
+      mapOf("submitted" to true, "service" to started.className)
     }
 
     // Expo's Promise bridge handles the asynchronous Android screenshot callback.
