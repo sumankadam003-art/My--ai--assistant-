@@ -11,6 +11,7 @@ from src.control_plane.authorization import (
 from src.control_plane.capabilities import UnifiedCapabilityRegistry
 from src.control_plane.execution import CentralExecutionEngine
 from src.toolbox.registry import ToolboxRegistry, load_toolbox
+from src.request_orchestrator import RequestOrchestrator
 from src.toolbox.runtime import ToolboxRuntime
 
 
@@ -192,3 +193,91 @@ def test_toolbox_execution_requires_a_valid_owner_session():
     )
 
     assert outcome.status == "authorization_denied"
+
+
+def test_request_orchestrator_loads_toolbox_into_live_catalogue():
+    class Gateway:
+        def ask(self, *_args, **_kwargs):
+            return "conversation"
+
+    brain = ActionBrain(providers=[("test", lambda _prompt, _history: json.dumps({
+        "status": "not_action",
+        "message": "ordinary conversation",
+        "steps": [],
+        "missing_fields": [],
+    }))])
+    orchestrator = RequestOrchestrator(gateway=Gateway(), action_brain=brain)
+
+    assert orchestrator.capability_registry.get("utility.calculator")["source"] == "toolbox"
+    assert orchestrator.capability_registry.get("system.date_today")["source"] == "toolbox"
+
+
+def test_high_risk_toolbox_profile_requires_single_use_owner_approval(tmp_path):
+    import json as json_module
+    from pathlib import Path
+
+    source = Path(__file__).parent / "toolbox" / "packages" / "calculator" / "manifest.json"
+    manifest = json_module.loads(source.read_text(encoding="utf-8"))
+    manifest.update({
+        "tool_id": "utility.test_approval",
+        "name": "Approval Test",
+        "risk": "high",
+        "requires_approval": True,
+    })
+    package = tmp_path / "approval_tool"
+    package.mkdir()
+    (package / "manifest.json").write_text(json_module.dumps(manifest), encoding="utf-8")
+    toolbox = ToolboxRegistry(str(tmp_path))
+    toolbox.discover()
+    registry = UnifiedCapabilityRegistry(
+        builtin_registry=CapabilityRegistry(capabilities=()),
+        toolbox_registry=toolbox,
+    )
+    authorization = CentralAuthorizationService(
+        owner_id="owner-1",
+        session_verifier=lambda token: {"id": "owner-1"} if token == "valid-session" else None,
+        capability_registry=registry,
+        permission_checker=lambda _owner, _permission: True,
+    )
+
+    with pytest.raises(CapabilityAuthorizationError):
+        authorization.authorize_execution(
+            "valid-session", "utility.test_approval", {"expression": "2 + 2"},
+        )
+
+    receipt = authorization.request_approval(
+        "valid-session", "utility.test_approval", {"expression": "2 + 2"},
+        owner_confirmed=True,
+    )["approval_token"]
+    allowed = authorization.authorize_execution(
+        "valid-session", "utility.test_approval", {"expression": "2 + 2"}, receipt,
+    )
+    assert allowed["owner_id"] == "owner-1"
+
+    with pytest.raises(CapabilityAuthorizationError):
+        authorization.authorize_execution(
+            "valid-session", "utility.test_approval", {"expression": "2 + 2"}, receipt,
+        )
+
+
+def test_runtime_never_imports_arbitrary_manifest_handler(tmp_path):
+    import json as json_module
+    from pathlib import Path
+
+    source = Path(__file__).parent / "toolbox" / "packages" / "calculator" / "manifest.json"
+    manifest = json_module.loads(source.read_text(encoding="utf-8"))
+    manifest.update({
+        "tool_id": "utility.untrusted",
+        "name": "Untrusted Tool",
+        "handler": "os:system",
+    })
+    package = tmp_path / "untrusted"
+    package.mkdir()
+    (package / "manifest.json").write_text(json_module.dumps(manifest), encoding="utf-8")
+    registry = ToolboxRegistry(str(tmp_path))
+    registry.discover()
+    runtime = ToolboxRuntime(registry)
+
+    assert not runtime.supports("utility.untrusted")
+    with pytest.raises(ValueError):
+        runtime.execute("utility.untrusted", {"expression": "1 + 1"})
