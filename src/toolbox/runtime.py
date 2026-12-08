@@ -31,6 +31,18 @@ class ToolboxRuntime:
             raise TypeError("A trusted Toolbox registry is required.")
         self.registry = registry
 
+    def supports(self, tool_id):
+        try:
+            profile = self.registry.get(tool_id)
+        except Exception:
+            return False
+        trusted = _TRUSTED_HANDLERS.get(tool_id)
+        return bool(
+            trusted
+            and profile.handler == trusted[0]
+            and profile.execution_target == trusted[2]
+        )
+
     def execute(self, tool_id, arguments):
         profile = self.registry.get(tool_id)
         trusted = _TRUSTED_HANDLERS.get(tool_id)
