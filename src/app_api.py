@@ -26,6 +26,7 @@ try:
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
     from .control_plane.execution_journal import PersistentExecutionJournal
+    from .toolbox.runtime import ToolboxRuntime
 except ImportError:
     from neha_gateway import NehaGateway
     from request_orchestrator import RequestOrchestrator
@@ -44,6 +45,7 @@ except ImportError:
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
     from control_plane.execution_journal import PersistentExecutionJournal
+    from toolbox.runtime import ToolboxRuntime
 
 # Keep this API on loopback. Do not expose it to a LAN or public interface.
 HOST = os.getenv("NEHA_API_HOST", "127.0.0.1")
@@ -91,6 +93,7 @@ request_orchestrator = RequestOrchestrator(
         ),
     ),
 )
+_toolbox_runtime = ToolboxRuntime(request_orchestrator.toolbox_registry)
 _action_service = None
 _action_service_lock = threading.Lock()
 # Pending plans survive backend restarts, but expire against wall-clock time.
@@ -113,7 +116,10 @@ def _cancel_plan_journal(owner_id, plan):
     if not isinstance(plan_id, str) or not isinstance(steps, list):
         return
     for index, step in enumerate(steps):
-        action = step.get("action") if isinstance(step, dict) else None
+        action = (
+            step.get("action") or step.get("tool_id")
+            if isinstance(step, dict) else None
+        )
         try:
             _execution_journal.record(
                 owner_id, f"{plan_id}:{index}", "cancelled",
@@ -238,6 +244,57 @@ def _execute_builtin_action(*, descriptor, arguments, owner_id):
     }
 
 
+def _execute_python(*, descriptor, arguments, owner_id):
+    """Route Python execution by trusted source metadata, never model handler data."""
+    if descriptor.get("source") == "toolbox":
+        try:
+            tool_id = descriptor.get("capability_id")
+            return _toolbox_runtime.execute(tool_id, dict(arguments))
+        except Exception:
+            return {
+                "status": "failed",
+                "message": "Toolbox handler failed safely.",
+                "data": {"verification": "not_performed"},
+            }
+    if descriptor.get("source") == "builtin":
+        return _execute_builtin_action(
+            descriptor=descriptor, arguments=arguments, owner_id=owner_id,
+        )
+    return {
+        "status": "unsupported",
+        "message": "Python execution source is not trusted.",
+        "data": {"verification": "not_performed"},
+    }
+
+
+def _execute_toolbox_request(token, tool_id, arguments):
+    """Execute an explicitly confirmed Toolbox step through central policy."""
+    descriptor = request_orchestrator.capability_registry.get(tool_id)
+    if descriptor.get("source") != "toolbox" or not _toolbox_runtime.supports(tool_id):
+        return {"success": False, "status": "action_unavailable", "tool_id": tool_id,
+                "message": "This Toolbox handler is not trusted or enabled."}
+    approval_token = None
+    if get_central_authorization()._requires_approval(descriptor):
+        approval = get_central_authorization().request_approval(
+            token, tool_id, arguments, owner_confirmed=True,
+        )
+        approval_token = approval["approval_token"]
+    outcome = get_execution_engine().execute(
+        token, tool_id, arguments,
+        target=descriptor.get("execution_target"),
+        approval_token=approval_token,
+    )
+    result = outcome.to_dict()
+    return {
+        "success": outcome.status == "completed",
+        "status": outcome.status,
+        "tool_id": tool_id,
+        "message": outcome.message,
+        "data": dict(outcome.data),
+        "verification": "verified" if outcome.status == "completed" else "not_performed",
+    }
+
+
 def _request_builtin_approval(token, action, arguments):
     """Validate legacy action details, then issue a canonical one-time receipt."""
     service = get_action_service()
@@ -312,7 +369,7 @@ def get_execution_engine():
             adapters={
                 "app_connector": _execute_app_connector,
                 "android": _execute_builtin_action,
-                "python": _execute_builtin_action,
+                "python": _execute_python,
             },
         )
         _central_execution_engine_auth = owner_auth
@@ -341,19 +398,38 @@ def _is_cancellation(message):
 
 
 def _validate_chat_plan(service, steps):
-    """Validate every proposed step before any step is executed."""
+    """Validate every proposed step against its trusted source before execution."""
     if not isinstance(steps, list) or not 1 <= len(steps) <= 8:
         raise ValueError("The proposed action plan is invalid.")
     validated = []
     for step in steps:
         if not isinstance(step, dict):
             raise ValueError("The proposed action plan is invalid.")
-        action = step.get("legacy_action", step.get("action"))
         arguments = step.get("arguments", {})
+        tool_id = step.get("tool_id")
+        if isinstance(tool_id, str) and tool_id:
+            descriptor = request_orchestrator.capability_registry.get(tool_id)
+            if descriptor.get("source") == "toolbox":
+                if not _toolbox_runtime.supports(tool_id):
+                    raise ValueError("This Toolbox handler is not trusted or enabled.")
+                request_orchestrator.capability_registry.validate_toolbox_arguments(
+                    tool_id, arguments,
+                )
+                validated.append({
+                    "tool_id": tool_id,
+                    "target": descriptor.get("execution_target"),
+                    "arguments": dict(arguments),
+                    "source": "toolbox",
+                })
+                continue
+        action = step.get("legacy_action", step.get("action"))
         service._find_action(action)
         clean_arguments = service._validate_arguments(action, arguments)
-        validated.append({"action": action, "arguments": clean_arguments})
-    if len(validated) > 1 and any(item["action"] == "send_sms" for item in validated):
+        item = {"action": action, "arguments": clean_arguments}
+        if isinstance(tool_id, str) and tool_id:
+            item["tool_id"] = tool_id
+        validated.append(item)
+    if len(validated) > 1 and any(item.get("action") == "send_sms" for item in validated):
         raise ValueError("SMS composer handoff must be a separate, single-step request.")
     return validated
 
@@ -717,16 +793,22 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 results = []
                 for index, step in enumerate(steps):
                     task_id = f"{plan_id}:{index}"
-                    _execution_journal.record(owner_id, task_id, "approved", action=step["action"])
-                    _execution_journal.record(owner_id, task_id, "started", action=step["action"])
+                    action_label = step.get("action") or step.get("tool_id") or "unknown_tool"
+                    _execution_journal.record(owner_id, task_id, "approved", action=action_label)
+                    _execution_journal.record(owner_id, task_id, "started", action=action_label)
                     try:
-                        approval = _request_builtin_approval(
-                            token, step["action"], step["arguments"],
-                        )
-                        result = _execute_builtin_action_request(
-                            token, step["action"], step["arguments"],
-                            approval["approval_token"],
-                        )
+                        if step.get("source") == "toolbox":
+                            result = _execute_toolbox_request(
+                                token, step["tool_id"], step["arguments"],
+                            )
+                        else:
+                            approval = _request_builtin_approval(
+                                token, step["action"], step["arguments"],
+                            )
+                            result = _execute_builtin_action_request(
+                                token, step["action"], step["arguments"],
+                                approval["approval_token"],
+                            )
                         if not isinstance(result, dict):
                             result = {"status": "execution_failed", "message": "Action returned an invalid result"}
                     except AuthorizationError:
@@ -734,9 +816,9 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     except Exception:
                         result = {"status": "execution_failed", "message": "This step failed safely"}
                     if result.get("status") in {"executed_unverified", "handoff_required"}:
-                        if step["action"] in MOBILE_ACTION_URLS:
+                        if step.get("action") in MOBILE_ACTION_URLS:
                             result["launch_url"] = MOBILE_ACTION_URLS[step["action"]]
-                        if step["action"] == "send_sms":
+                        if step.get("action") == "send_sms":
                             result["sms_payload"] = step["arguments"]
                     result["task_id"] = task_id
                     results.append(result)
@@ -751,7 +833,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                         journal_status, verification = "failed", "not_performed"
                     _execution_journal.record(
                         owner_id, task_id, journal_status,
-                        action=step["action"], verification=verification,
+                        action=action_label, verification=verification,
                     )
                     # A handoff requires the user/device to complete a separate
                     # step; do not continue a multi-step plan past that boundary.
@@ -769,21 +851,32 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 handoffs = sum(
                     1 for item in results if item.get("status") == "handoff_required"
                 )
+                toolbox_only = bool(steps) and all(step.get("source") == "toolbox" for step in steps)
+                toolbox_completed = sum(1 for item in results if item.get("status") == "completed")
+                all_toolbox_completed = toolbox_only and len(results) == len(steps) and toolbox_completed == len(steps)
                 response = {
                     # Android actions are not considered completed by the
                     # backend merely because a command or handoff was issued.
-                    "success": False,
-                    "status": "handoff_required" if handoffs else (
-                        "unverified" if unverified else "failed"
+                    "success": all_toolbox_completed,
+                    "status": "completed" if all_toolbox_completed else (
+                        "handoff_required" if handoffs else (
+                            "unverified" if unverified else "failed"
+                        )
                     ),
                     "action_results": results,
-                    "completed_steps": 0,
+                    "completed_steps": toolbox_completed if toolbox_only else 0,
                     "attempted_steps": attempted,
                     "unverified_steps": unverified,
                     "handoff_steps": handoffs,
                     "total_steps": len(steps),
                 }
-                if len(results) == 1 and results[0].get("sms_payload"):
+                if all_toolbox_completed:
+                    response["reply"] = results[0].get("message", "Tool completed successfully.")
+                    response["tool_results"] = [
+                        {"tool_id": step["tool_id"], "data": result.get("data", {})}
+                        for step, result in zip(steps, results)
+                    ]
+                elif len(results) == 1 and results[0].get("sms_payload"):
                     response["sms_payload"] = results[0]["sms_payload"]
                     response["reply"] = "The SMS details are ready for review in Android's SMS composer. Press Send yourself to send it."
                 elif handoffs:
@@ -952,7 +1045,10 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     if isinstance(item, dict) and item.get("enabled") is True
                 }
                 validated = _validate_chat_plan(service, routed.get("steps", []))
-                if any(step["action"] not in available for step in validated):
+                if any(
+                    step.get("source") != "toolbox" and step.get("action") not in available
+                    for step in validated
+                ):
                     self.send_json(400, {"reply": "That action is not currently enabled.", "route": "planning_error"})
                     return
                 plan_id = secrets.token_urlsafe(24)
@@ -974,7 +1070,11 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     "plan_id": plan_id,
                     "expires_in_seconds": _PENDING_CHAT_PLAN_TTL_SECONDS,
                     "steps": [
-                        {"action": step["action"], "arguments": step["arguments"]}
+                        {
+                            "action": step.get("action") or step.get("tool_id"),
+                            "tool_id": step.get("tool_id"),
+                            "arguments": step["arguments"],
+                        }
                         for step in validated
                     ],
                 }
