@@ -121,7 +121,7 @@ def test_central_authorization_and_execution_run_low_risk_toolbox_tool():
     engine = CentralExecutionEngine(
         authorization_service=authorization,
         adapters={
-            "python": lambda descriptor, arguments, _owner_id: runtime.execute(
+            "python": lambda descriptor, arguments, owner_id: runtime.execute(
                 descriptor["capability_id"], dict(arguments),
             ),
         },
@@ -151,7 +151,7 @@ def test_toolbox_execution_rejects_wrong_target():
         authorization_service=authorization,
         adapters={
             "android": lambda **_kwargs: pytest.fail("Wrong target must not dispatch."),
-            "python": lambda descriptor, arguments, _owner_id: runtime.execute(
+            "python": lambda descriptor, arguments, owner_id: runtime.execute(
                 descriptor["capability_id"], dict(arguments),
             ),
         },
@@ -179,7 +179,7 @@ def test_toolbox_execution_requires_a_valid_owner_session():
     engine = CentralExecutionEngine(
         authorization_service=authorization,
         adapters={
-            "python": lambda descriptor, arguments, _owner_id: runtime.execute(
+            "python": lambda descriptor, arguments, owner_id: runtime.execute(
                 descriptor["capability_id"], dict(arguments),
             ),
         },
