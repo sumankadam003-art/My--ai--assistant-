@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "tool_id": "utility.calculator",
+  "name": "Calculator",
+  "description": "Evaluates a bounded arithmetic expression without network access.",
+  "category": "utility",
+  "version": "1.0.0",
+  "handler": "calculator:run",
+  "execution_target": "python",
+  "required_permissions": [],
+  "risk": "low",
+  "requires_approval": false,
+  "read_only": true,
+  "reversible": true,
+  "idempotent": true,
+  "timeout_seconds": 3,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "expression": {"type": "string", "minLength": 1, "maxLength": 256}
+    },
+    "required": ["expression"],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "result": {"type": "number"}
+    },
+    "required": ["result"],
+    "additionalProperties": false
+  }
+}
