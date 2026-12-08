@@ -67,15 +67,16 @@ def test_rejects_unknown_manifest_fields(tmp_path):
     assert registry.list_errors()[0]["package"] == "bad"
 
 
-def test_high_risk_tool_must_require_approval(tmp_path):
+@pytest.mark.parametrize("risk", ["medium", "high", "critical"])
+def test_medium_and_higher_risk_tools_must_require_approval(tmp_path, risk):
     manifest = _manifest()
-    manifest["risk"] = "high"
+    manifest["risk"] = risk
     manifest["requires_approval"] = False
     _write_package(tmp_path, "unsafe", manifest)
     registry = ToolboxRegistry(str(tmp_path))
 
     assert registry.discover() == []
-    assert "High-risk tools must require owner approval." in registry.list_errors()[0]["error"]
+    assert "must require owner approval" in registry.list_errors()[0]["error"]
 
 
 def test_duplicate_tool_ids_disable_both_profiles(tmp_path):
