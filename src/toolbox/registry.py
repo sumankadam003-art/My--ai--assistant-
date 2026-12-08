@@ -31,6 +31,8 @@ def _check_schema(schema: Any, label: str) -> None:
     required = schema.get("required", [])
     if not isinstance(properties, Mapping) or not isinstance(required, list):
         raise ToolboxError(label + " has invalid properties or required fields.")
+    if any(not isinstance(key, str) or not key for key in required):
+        raise ToolboxError(label + " contains an invalid required field.")
     if schema.get("additionalProperties", True) is not False:
         raise ToolboxError(label + " must set additionalProperties to false.")
     if any(not isinstance(key, str) or not key for key in properties):
@@ -39,7 +41,11 @@ def _check_schema(schema: Any, label: str) -> None:
         raise ToolboxError(label + " requires an undeclared property.")
     allowed_types = {"string", "integer", "number", "boolean", "object", "array"}
     for key, definition in properties.items():
-        if not isinstance(definition, Mapping) or definition.get("type") not in allowed_types:
+        if (
+            not isinstance(definition, Mapping)
+            or not isinstance(definition.get("type"), str)
+            or definition.get("type") not in allowed_types
+        ):
             raise ToolboxError(label + " has an unsupported property schema for " + key + ".")
 
 
@@ -121,7 +127,11 @@ def _load_profile(manifest_path: Path) -> ToolProfile:
     }
     if set(data) != required_fields:
         raise ToolboxError("Tool manifest fields do not match the supported profile format.")
-    if data["schema_version"] != 1:
+    if (
+        not isinstance(data["schema_version"], int)
+        or isinstance(data["schema_version"], bool)
+        or data["schema_version"] != 1
+    ):
         raise ToolboxError("Unsupported Toolbox manifest schema version.")
     if not isinstance(data["tool_id"], str) or not _TOOL_ID_RE.fullmatch(data["tool_id"]):
         raise ToolboxError("Tool ID must use a stable dotted identifier.")
