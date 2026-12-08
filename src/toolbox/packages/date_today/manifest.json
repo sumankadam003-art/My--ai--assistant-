@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "tool_id": "system.date_today",
+  "name": "Today's Date",
+  "description": "Returns the current local date from the Neha backend runtime.",
+  "category": "system",
+  "version": "1.0.0",
+  "handler": "date_today:run",
+  "execution_target": "python",
+  "required_permissions": [],
+  "risk": "low",
+  "requires_approval": false,
+  "read_only": true,
+  "reversible": true,
+  "idempotent": true,
+  "timeout_seconds": 3,
+  "input_schema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "iso_date": {"type": "string"},
+      "timezone": {"type": "string"}
+    },
+    "required": ["iso_date", "timezone"],
+    "additionalProperties": false
+  }
+}
