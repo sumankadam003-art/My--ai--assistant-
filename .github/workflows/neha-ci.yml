@@ -27,7 +27,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install backend runtime and test dependencies
-        run: python -m pip install httpx python-dotenv python-telegram-bot
+        run: python -m pip install httpx python-dotenv python-telegram-bot pytest
 
       - name: Check Python syntax
         run: python -m compileall -q src
@@ -67,6 +67,11 @@ jobs:
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           raise SystemExit(not result.wasSuccessful())
           PY
+
+      - name: Run Toolbox pytest coverage
+        env:
+          PYTHONPATH: src
+        run: python -m pytest -q tests/test_toolbox_registry.py tests/test_toolbox_handlers.py tests/test_toolbox_integration.py
 
   mobile-checks:
     name: Mobile checks (Expo / TypeScript / config validation)
