@@ -408,7 +408,10 @@ def _validate_chat_plan(service, steps):
         arguments = step.get("arguments", {})
         tool_id = step.get("tool_id")
         if isinstance(tool_id, str) and tool_id:
-            descriptor = request_orchestrator.capability_registry.get(tool_id)
+            try:
+                descriptor = request_orchestrator.capability_registry.get(tool_id)
+            except KeyError:
+                raise ValueError("The proposed capability is not registered.") from None
             if descriptor.get("source") == "toolbox":
                 if not _toolbox_runtime.supports(tool_id):
                     raise ValueError("This Toolbox handler is not trusted or enabled.")
