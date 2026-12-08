@@ -134,7 +134,7 @@ def test_central_authorization_and_execution_run_low_risk_toolbox_tool():
         target="python",
     )
 
-    assert outcome.status == "completed"
+    assert outcome.status == "completed", outcome.to_dict()
     assert outcome.data == {"result": 81}
 
 
@@ -264,7 +264,7 @@ def test_runtime_never_imports_arbitrary_manifest_handler(tmp_path):
     import json as json_module
     from pathlib import Path
 
-    source = Path(__file__).parent / "toolbox" / "packages" / "calculator" / "manifest.json"
+    source = Path(__file__).parents[1] / "src" / "toolbox" / "packages" / "calculator" / "manifest.json"
     manifest = json_module.loads(source.read_text(encoding="utf-8"))
     manifest.update({
         "tool_id": "utility.untrusted",
