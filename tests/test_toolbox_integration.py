@@ -1,0 +1,194 @@
+import json
+
+import pytest
+
+from src.action_brain import ActionBrain
+from src.capability_registry import CapabilityRegistry
+from src.control_plane.authorization import (
+    CentralAuthorizationService,
+    CapabilityAuthorizationError,
+)
+from src.control_plane.capabilities import UnifiedCapabilityRegistry
+from src.control_plane.execution import CentralExecutionEngine
+from src.toolbox.registry import ToolboxRegistry, load_toolbox
+from src.toolbox.runtime import ToolboxRuntime
+
+
+def make_registry():
+    return UnifiedCapabilityRegistry(
+        builtin_registry=CapabilityRegistry(capabilities=()),
+        toolbox_registry=load_toolbox(),
+    )
+
+
+def test_toolbox_profiles_appear_in_unified_catalogue_without_handler_metadata():
+    registry = make_registry()
+    calculator = registry.get("utility.calculator")
+    date_tool = registry.get("system.date_today")
+
+    assert calculator["source"] == "toolbox"
+    assert calculator["execution_target"] == "python"
+    assert calculator["risk"] == "low"
+    assert calculator["requires_approval"] is False
+    assert "handler" not in calculator
+    assert date_tool["source"] == "toolbox"
+    assert {item["capability_id"] for item in registry.planner_catalogue()} == {
+        "utility.calculator", "system.date_today"
+    }
+
+
+def test_action_brain_can_plan_a_validated_toolbox_capability():
+    registry = make_registry()
+    raw = json.dumps({
+        "status": "action",
+        "message": "I can calculate that.",
+        "steps": [{
+            "tool_id": "utility.calculator",
+            "arguments": {"expression": "8 * 9"},
+        }],
+        "missing_fields": [],
+    })
+    brain = ActionBrain(
+        providers=[("test", lambda _prompt, _history: raw)],
+        platform="android",
+        catalogue_provider=registry.planner_catalogue,
+    )
+
+    plan = brain.plan("Calculate 8 times 9")
+
+    assert plan["status"] == "action"
+    assert plan["steps"] == [{
+        "tool_id": "utility.calculator",
+        "legacy_action": "",
+        "arguments": {"expression": "8 * 9"},
+    }]
+
+
+def test_action_brain_rejects_invalid_toolbox_arguments():
+    registry = make_registry()
+    raw = json.dumps({
+        "status": "action",
+        "message": "Calculating.",
+        "steps": [{
+            "tool_id": "utility.calculator",
+            "arguments": {"expression": "2 + 2", "unexpected": True},
+        }],
+        "missing_fields": [],
+    })
+    brain = ActionBrain(
+        providers=[("test", lambda _prompt, _history: raw)],
+        platform="android",
+        catalogue_provider=registry.planner_catalogue,
+    )
+
+    with pytest.raises(ValueError):
+        brain.plan("Calculate")
+
+
+def test_runtime_executes_only_explicitly_allowlisted_handlers():
+    registry = load_toolbox()
+    runtime = ToolboxRuntime(registry)
+
+    assert runtime.supports("utility.calculator")
+    assert runtime.supports("system.date_today")
+    assert not runtime.supports("utility.unknown")
+
+    result = runtime.execute("utility.calculator", {"expression": "6 * 7"})
+    assert result["status"] == "completed"
+    assert result["data"] == {"result": 42}
+
+
+def test_runtime_rejects_invalid_arguments_before_handler_execution():
+    runtime = ToolboxRuntime(load_toolbox())
+
+    with pytest.raises(ValueError):
+        runtime.execute(
+            "utility.calculator",
+            {"expression": "1 + 1", "handler": "os:system"},
+        )
+
+
+def test_central_authorization_and_execution_run_low_risk_toolbox_tool():
+    registry = make_registry()
+    runtime = ToolboxRuntime(registry.toolbox_registry)
+    authorization = CentralAuthorizationService(
+        owner_id="owner-1",
+        session_verifier=lambda token: {"id": "owner-1"} if token == "valid-session" else None,
+        capability_registry=registry,
+        permission_checker=lambda _owner, _permission: True,
+    )
+    engine = CentralExecutionEngine(
+        authorization_service=authorization,
+        adapters={
+            "python": lambda descriptor, arguments, _owner_id: runtime.execute(
+                descriptor["capability_id"], dict(arguments),
+            ),
+        },
+    )
+
+    outcome = engine.execute(
+        "valid-session",
+        "utility.calculator",
+        {"expression": "9 * 9"},
+        target="python",
+    )
+
+    assert outcome.status == "completed"
+    assert outcome.data == {"result": 81}
+
+
+def test_toolbox_execution_rejects_wrong_target():
+    registry = make_registry()
+    runtime = ToolboxRuntime(registry.toolbox_registry)
+    authorization = CentralAuthorizationService(
+        owner_id="owner-1",
+        session_verifier=lambda token: {"id": "owner-1"} if token == "valid-session" else None,
+        capability_registry=registry,
+        permission_checker=lambda _owner, _permission: True,
+    )
+    engine = CentralExecutionEngine(
+        authorization_service=authorization,
+        adapters={
+            "android": lambda **_kwargs: pytest.fail("Wrong target must not dispatch."),
+            "python": lambda descriptor, arguments, _owner_id: runtime.execute(
+                descriptor["capability_id"], dict(arguments),
+            ),
+        },
+    )
+
+    outcome = engine.execute(
+        "valid-session",
+        "utility.calculator",
+        {"expression": "1 + 1"},
+        target="android",
+    )
+
+    assert outcome.status == "unsupported"
+
+
+def test_toolbox_execution_requires_a_valid_owner_session():
+    registry = make_registry()
+    runtime = ToolboxRuntime(registry.toolbox_registry)
+    authorization = CentralAuthorizationService(
+        owner_id="owner-1",
+        session_verifier=lambda _token: None,
+        capability_registry=registry,
+        permission_checker=lambda _owner, _permission: True,
+    )
+    engine = CentralExecutionEngine(
+        authorization_service=authorization,
+        adapters={
+            "python": lambda descriptor, arguments, _owner_id: runtime.execute(
+                descriptor["capability_id"], dict(arguments),
+            ),
+        },
+    )
+
+    outcome = engine.execute(
+        "invalid-session",
+        "utility.calculator",
+        {"expression": "1 + 1"},
+        target="python",
+    )
+
+    assert outcome.status == "authorization_denied"
