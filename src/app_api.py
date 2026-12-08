@@ -837,6 +837,8 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     )
                     # A handoff requires the user/device to complete a separate
                     # step; do not continue a multi-step plan past that boundary.
+                    if step.get("source") == "toolbox" and result.get("status") == "completed":
+                        continue
                     if result.get("status") not in {"executed_unverified", "handoff_required"}:
                         break
                     if result.get("status") == "handoff_required":
@@ -1058,7 +1060,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 for index, step in enumerate(validated):
                     _execution_journal.record(
                         owner_id, f"{plan_id}:{index}", "planned",
-                        action=step["action"],
+                        action=step.get("action") or step.get("tool_id") or "unknown_tool",
                     )
                 with _pending_chat_plans_lock:
                     _pending_chat_plans[owner_id] = {
