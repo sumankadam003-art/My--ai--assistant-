@@ -15,7 +15,7 @@ packages/
     <module>.py
   calculator/
     manifest.json
-    handler.py
+    <module>.py
 ```
 
 A manifest is the tool's profile: stable ID, description, input/output schemas,
