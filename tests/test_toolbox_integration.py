@@ -318,6 +318,7 @@ def test_chat_plan_validation_accepts_only_registered_allowlisted_toolbox_tools(
         "target": "python",
         "arguments": {"expression": "4 * 5"},
         "source": "toolbox",
+        "response_policy": "direct_result",
     }]
 
     with pytest.raises(ValueError):
