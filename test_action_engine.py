@@ -1,6 +1,6 @@
 import unittest
 
-from src.action_engine import ActionEngine, RiskLevel
+from src.action_engine import ActionEngine, ActionResult, RiskLevel
 
 
 class ActionEngineTests(unittest.TestCase):
@@ -45,6 +45,23 @@ class ActionEngineTests(unittest.TestCase):
         self.assertIsNone(result.ok)
         self.assertEqual(result.verification, "not_performed")
         self.assertEqual(self.calls, ["camera"])
+
+    def test_trusted_typed_handoff_is_preserved_without_claiming_completion(self):
+        engine = ActionEngine()
+        engine.register(
+            "app.open",
+            "Open an app",
+            lambda: ActionResult(
+                None, "handoff_required", "The mobile client must open the app."
+            ),
+            risk=RiskLevel.MEDIUM,
+            requires_approval=True,
+        )
+        result = engine.execute("app.open", actor="owner", approved=True)
+        self.assertEqual(result.status, "handoff_required")
+        self.assertIsNone(result.ok)
+        self.assertEqual(result.verification, "not_performed")
+        self.assertEqual(result.action, "app.open")
 
     def test_emergency_stop_blocks_execution(self):
         self.engine.emergency_stop()

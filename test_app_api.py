@@ -196,6 +196,25 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertEqual(result["status"], "not_ready")
         self.assertFalse(result["checks"]["chat_orchestrator_initialized"])
 
+    def test_capability_catalogue_requires_login(self):
+        status, result = self.request("GET", "/capabilities")
+        self.assertEqual(status, 401)
+        self.assertFalse(result["success"])
+
+    def test_capability_catalogue_returns_registered_metadata_without_handlers(self):
+        catalogue = [
+            {"capability_id": "device.battery", "source": "builtin", "description": "Read battery"},
+            {"capability_id": "app.demo.read", "source": "app_connector", "description": "Read demo data"},
+        ]
+        with patch.object(app_api.request_orchestrator, "list_capabilities", return_value=catalogue):
+            status, result = self.request("GET", "/capabilities", token="valid")
+        self.assertEqual(status, 200)
+        self.assertTrue(result["success"])
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(result["sources"], {"builtin": 1, "app_connector": 1})
+        self.assertEqual(result["capabilities"], catalogue)
+        self.assertTrue(all("handler" not in item for item in result["capabilities"]))
+
     def test_actions_list_requires_login(self):
         status, _ = self.request("GET", "/actions")
         self.assertEqual(status, 401)
@@ -283,7 +302,11 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             "plan_id": proposal["pending_plan"]["plan_id"], "owner_confirmed": True,
         }, token="valid")
         self.assertEqual(status, 200)
-        self.assertEqual(result["completed_steps"], 1)
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status"], "unverified")
+        self.assertEqual(result["completed_steps"], 0)
+        self.assertEqual(result["attempted_steps"], 1)
+        self.assertEqual(result["unverified_steps"], 1)
         self.assertEqual(self.service.executed, ["safe test"])
 
     def test_chat_plan_can_be_cancelled(self):
@@ -330,7 +353,11 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             "plan_id": proposal["pending_plan"]["plan_id"], "owner_confirmed": True
         }, token="valid")
         self.assertEqual(status, 200)
-        self.assertEqual(result["completed_steps"], 2)
+        self.assertFalse(result["success"])
+        self.assertEqual(result["status"], "unverified")
+        self.assertEqual(result["completed_steps"], 0)
+        self.assertEqual(result["attempted_steps"], 2)
+        self.assertEqual(result["unverified_steps"], 2)
         self.assertEqual(self.service.executed, ["safe test", "safe test"])
 
     def test_chat_sms_plan_returns_review_payload_for_android_composer(self):
@@ -514,7 +541,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             adapters={
                 "app_connector": app_api._execute_app_connector,
                 "android": app_api._execute_builtin_action,
-                "python": app_api._execute_builtin_action,
+                "python": app_api._execute_python,
             },
         )
 

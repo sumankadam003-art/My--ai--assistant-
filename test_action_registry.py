@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from src.action_registry import BUILTIN_ACTIONS, build_default_action_manager
+from src.action_engine import ActionResult
 from src.action_engine_bridge import ActionEngineBridge
 
 
@@ -39,8 +40,10 @@ class BuiltinActionRegistryTests(unittest.TestCase):
         self.assertIsNotNone(action)
         self.assertEqual(action.permission, "device.sms")
         self.assertFalse(metadata["enabled"])
-        self.assertEqual(action.handler(" +919876543210", "Hello"),
-                         "Owner-approved SMS details are ready for the Android SMS composer.")
+        sms_result = action.handler(" +919876543210", "Hello")
+        self.assertIsInstance(sms_result, ActionResult)
+        self.assertEqual(sms_result.status, "handoff_required")
+        self.assertIn("press Send", sms_result.message)
 
         mobile_manager = build_default_action_manager(mobile_url_launch=True)
         mobile_metadata = {item["name"]: item for item in mobile_manager.list_actions()}["send_sms"]
@@ -58,10 +61,9 @@ class BuiltinActionRegistryTests(unittest.TestCase):
                 "open maps",
                 "open instagram",
             ):
-                self.assertEqual(
-                    actions[name].handler(),
-                    "Mobile launch authorized.",
-                )
+                result = actions[name].handler()
+                self.assertIsInstance(result, ActionResult)
+                self.assertEqual(result.status, "handoff_required")
 
         run_action.assert_not_called()
 

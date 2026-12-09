@@ -9,6 +9,8 @@ try:
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.reasoning import CentralReasoningEngine
     from .control_plane.capabilities import UnifiedCapabilityRegistry
+    from .capability_registry import CapabilityRegistry
+    from .toolbox.registry import load_toolbox
 except ImportError:
     from conversation_context import select_relevant_history
     from action_brain import ActionBrain, ActionPlanningError
@@ -16,6 +18,43 @@ except ImportError:
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.reasoning import CentralReasoningEngine
     from control_plane.capabilities import UnifiedCapabilityRegistry
+    from capability_registry import CapabilityRegistry
+    from toolbox.registry import load_toolbox
+
+
+import re
+
+# Explicit app-launch requests outside the trusted launch catalogue must not
+# fall through to a conversational model that might claim to open the app.
+_SUPPORTED_LAUNCH_APP_NAMES = {
+    "youtube", "google", "gmail", "maps", "google maps", "instagram",
+}
+_APP_LAUNCH_REQUEST = re.compile(
+    r"^\s*(?:(?:please|can you|could you|would you)\s+)*"
+    r"(?:open|launch|start|run)\s+(?:the\s+)?(?P<target>.+?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def unsupported_app_launch_message(message):
+    """Return a safe rejection for explicit unsupported '<name> app' requests."""
+    if not isinstance(message, str):
+        return None
+    match = _APP_LAUNCH_REQUEST.match(message)
+    if not match:
+        return None
+    target = match.group("target").strip().rstrip(".!?")
+    if not target.lower().endswith(" app"):
+        return None
+    app_name = target[:-4].strip()
+    if not app_name or app_name.lower() in {"an", "the", "this", "that"}:
+        return None
+    if app_name.casefold() in _SUPPORTED_LAUNCH_APP_NAMES:
+        return None
+    return (
+        f"Neha doesn't currently have a supported launch integration for {app_name}. "
+        "No launch was attempted."
+    )
 
 
 class RequestOrchestrator:
@@ -23,7 +62,7 @@ class RequestOrchestrator:
 
     def __init__(
         self, gateway=None, action_brain=None, *,
-        connector_runtime=None, screen_runtime=None,
+        connector_runtime=None, screen_runtime=None, toolbox_registry=None,
     ):
         self.gateway = gateway or NehaGateway()
         self.action_brain = action_brain or ActionBrain()
@@ -34,10 +73,21 @@ class RequestOrchestrator:
         self.screen_runtime = screen_runtime or ScreenUnderstandingRuntime()
         # One live, read-only catalogue combines trusted built-ins and app
         # connector declarations. Execution remains with their existing owners.
+        builtin_registry = getattr(self.action_brain, "registry", None)
+        if not isinstance(builtin_registry, CapabilityRegistry):
+            builtin_registry = None
+        self.toolbox_registry = toolbox_registry or load_toolbox()
         self.capability_registry = UnifiedCapabilityRegistry(
-            builtin_registry=getattr(self.action_brain, "registry", None),
+            builtin_registry=builtin_registry,
             connector_registry=self.connector_runtime.registry,
+            toolbox_registry=self.toolbox_registry,
         )
+        # Feed the planner from the same live trusted catalogue used by
+        # capability discovery. The catalogue deliberately excludes connector
+        # declarations until chat has a connector-specific approval route.
+        set_catalogue = getattr(self.action_brain, "set_catalogue_provider", None)
+        if callable(set_catalogue):
+            set_catalogue(self.capability_registry.planner_catalogue)
         # Construct the reasoning layer only when chat routing is requested.
         # This keeps connector-only use cases and lightweight integrations
         # from requiring chat-capable gateway/planner objects at initialization.
@@ -83,6 +133,25 @@ class RequestOrchestrator:
 
     def handle(self, message, history=None, user_id=None):
         """Preserve the API contract while routing through the central planner."""
+        unsupported_message = unsupported_app_launch_message(message)
+        if unsupported_message:
+            return {
+                "route": "unsupported",
+                "reply": unsupported_message,
+                "plan": {
+                    "status": "unsupported",
+                    "message": unsupported_message,
+                    "steps": [],
+                    "missing_fields": [],
+                },
+                "steps": [],
+                "task": {
+                    "route": "unsupported",
+                    "status": "unsupported",
+                    "message": unsupported_message,
+                    "steps": [],
+                },
+            }
         if self.reasoning_engine is None:
             self.reasoning_engine = CentralReasoningEngine(
                 gateway=self.gateway, action_brain=self.action_brain,
