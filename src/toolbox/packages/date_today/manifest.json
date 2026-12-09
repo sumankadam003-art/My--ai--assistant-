@@ -23,10 +23,18 @@
   "output_schema": {
     "type": "object",
     "properties": {
-      "iso_date": {"type": "string"},
-      "timezone": {"type": "string"}
+      "iso_date": {
+        "type": "string"
+      },
+      "timezone": {
+        "type": "string"
+      }
     },
-    "required": ["iso_date", "timezone"],
+    "required": [
+      "iso_date",
+      "timezone"
+    ],
     "additionalProperties": false
-  }
+  },
+  "response_policy": "direct_result"
 }
