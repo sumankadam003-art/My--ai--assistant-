@@ -434,6 +434,7 @@ def _validate_chat_plan(service, steps):
                     "target": descriptor.get("execution_target"),
                     "arguments": dict(arguments),
                     "source": "toolbox",
+                    "response_policy": descriptor.get("response_policy", "summary"),
                 })
                 continue
         action = step.get("legacy_action", step.get("action"))
