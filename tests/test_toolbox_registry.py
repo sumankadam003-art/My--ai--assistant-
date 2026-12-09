@@ -55,6 +55,7 @@ def test_discovers_valid_profile_without_loading_handler(tmp_path):
     assert profiles[0]["tool_id"] == "utility.example"
     assert profiles[0]["source"] == "toolbox"
     assert registry.get("utility.example").handler == "example:run"
+    assert registry.get("utility.example").response_policy == "summary"
     assert registry.list_errors() == []
 
 
