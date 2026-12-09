@@ -1,8 +1,8 @@
 """Discover and validate owner-installed tool profiles.
 
-This first version is deliberately catalogue-only: it never imports or executes
-a tool handler. Execution must be connected through Neha's existing
-authorization and execution pipeline in a later integration step.
+The registry exposes validated metadata only. Trusted handler callables are
+registered separately by ToolboxRuntime and invoked through central
+authorization and execution; manifest text is never imported or executed.
 """
 import json
 import re
