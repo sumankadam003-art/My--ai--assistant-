@@ -49,7 +49,9 @@ class CentralExecutionEngineTests(unittest.TestCase):
                     "message": "Python handler returned; outcome not independently verified.",
                 },
                 "app_connector": lambda **kwargs: {
-                    "status": "completed", "message": "Connector operation verified.",
+                    "status": "completed",
+                    "message": "Connector operation verified.",
+                    "data": {"verification": "verified"},
                 },
             },
         )
@@ -101,6 +103,19 @@ class CentralExecutionEngineTests(unittest.TestCase):
             target="app_connector", approval_token="receipt",
         )
         self.assertEqual(result.status, "completed")
+
+    def test_connector_completion_without_verification_is_unverified(self):
+        self.auth.descriptor = {
+            "capability_id": "app.demo.change",
+            "source": "app_connector",
+            "input_schema": {"type": "object", "properties": {}},
+        }
+        result = self.engine.execute(
+            "session", "app.demo.change", {},
+            target="app_connector", approval_token="receipt",
+        )
+        self.assertEqual(result.status, "unverified")
+        self.assertEqual(result.data["verification"], "unverified")
 
     def test_connector_schema_rejects_missing_and_extra_arguments(self):
         self.auth.descriptor = {
