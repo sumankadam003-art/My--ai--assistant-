@@ -62,14 +62,21 @@ def interpret_tool_result(
         }
 
     if mode == "direct_result":
-        if len(safe_data) == 1:
-            key, value = next(iter(safe_data.items()))
+        # Execution metadata is not the tool's user-facing result.
+        display_data = {
+            key: value for key, value in safe_data.items()
+            if key not in {"verification", "execution_state", "retry_safe", "timeout_seconds"}
+        }
+        if "result" in display_data:
+            reply = _format_value(display_data["result"])
+        elif len(display_data) == 1:
+            key, value = next(iter(display_data.items()))
             rendered = _format_value(value)
-            reply = rendered if key == "result" else f"{key.replace('_', ' ').capitalize()}: {rendered}"
-        elif safe_data:
+            reply = f"{key.replace('_', ' ').capitalize()}: {rendered}"
+        elif display_data:
             reply = "; ".join(
                 f"{str(key).replace('_', ' ').capitalize()}: {_format_value(value)}"
-                for key, value in safe_data.items()
+                for key, value in display_data.items()
             )
         else:
             reply = message.strip() or "The tool completed, but returned no displayable result."
