@@ -1,7 +1,7 @@
 """Safe arithmetic evaluator for the calculator Toolbox package.
 
 No eval/exec, imports, names, attributes, or function calls are accepted.
-This module is not loaded by the current catalogue-only Toolbox foundation.
+The trusted runtime registers this callable explicitly.
 """
 import ast
 import math
