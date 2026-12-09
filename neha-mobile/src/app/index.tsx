@@ -314,7 +314,7 @@ export default function HomeScreen() {
       } finally {
         clearTimeout(timeout);
       }
-      let data: { reply?: unknown; error?: unknown; pending_plan?: { plan_id?: string; steps?: Array<{ action?: string; arguments?: Record<string, string> }> }; launch_url?: unknown } = {};
+      let data: { reply?: unknown; error?: unknown; tool_results?: Array<{ reply?: unknown }>; pending_plan?: { plan_id?: string; steps?: Array<{ action?: string; arguments?: Record<string, string> }> }; launch_url?: unknown } = {};
       try { data = JSON.parse(rawBody); }
       catch { throw new Error(`Neha API returned an invalid response (HTTP ${response.status}).`); }
       if (response.status === 401) {
@@ -328,8 +328,14 @@ export default function HomeScreen() {
         return;
       }
       if (!response.ok) throw new Error(typeof data.error === 'string' ? `Neha API error (HTTP ${response.status}): ${data.error}` : `Neha API error (HTTP ${response.status}).`);
-      if (typeof data.reply !== 'string') throw new Error('Neha API responded, but the reply field was missing or invalid.');
-      setMessages(old => [...old, { id: String(Date.now()) + '-reply', text: data.reply as string, from: 'neha' }]);
+      const interpretedToolReply = Array.isArray(data.tool_results)
+        ? data.tool_results.map(item => typeof item.reply === 'string' ? item.reply : '').filter(Boolean).join('\n')
+        : '';
+      const finalReply = typeof data.reply === 'string' && data.reply.trim()
+        ? data.reply
+        : interpretedToolReply;
+      if (!finalReply) throw new Error('Neha API responded, but no user-facing result was available.');
+      setMessages(old => [...old, { id: String(Date.now()) + '-reply', text: finalReply, from: 'neha' }]);
       if (data.pending_plan && typeof data.pending_plan.plan_id === 'string' && Array.isArray(data.pending_plan.steps)) {
         const planId = data.pending_plan.plan_id;
         const details = data.pending_plan.steps.map((step, index) =>
