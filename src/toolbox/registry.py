@@ -67,6 +67,7 @@ class ToolProfile:
     timeout_seconds: int
     input_schema: Mapping[str, Any]
     output_schema: Mapping[str, Any]
+    response_policy: str
     package_dir: str
 
     def to_dict(self) -> Dict[str, Any]:
@@ -88,6 +89,7 @@ class ToolProfile:
             "timeout_seconds": self.timeout_seconds,
             "input_schema": json.loads(json.dumps(self.input_schema)),
             "output_schema": json.loads(json.dumps(self.output_schema)),
+            "response_policy": self.response_policy,
             "package_dir": self.package_dir,
             "source": "toolbox",
             "enabled": True,
@@ -123,7 +125,7 @@ def _load_profile(manifest_path: Path) -> ToolProfile:
         "schema_version", "tool_id", "name", "description", "category",
         "version", "handler", "execution_target", "required_permissions",
         "risk", "requires_approval", "read_only", "reversible", "idempotent",
-        "timeout_seconds", "input_schema", "output_schema",
+        "timeout_seconds", "input_schema", "output_schema", "response_policy",
     }
     if set(data) != required_fields:
         raise ToolboxError("Tool manifest fields do not match the supported profile format.")
@@ -163,6 +165,8 @@ def _load_profile(manifest_path: Path) -> ToolProfile:
         raise ToolboxError("Tool timeout must be between 1 and 120 seconds.")
     _check_schema(data["input_schema"], "input_schema")
     _check_schema(data["output_schema"], "output_schema")
+    if data["response_policy"] not in {"silent", "direct_result", "action_confirmation", "summary", "warning"}:
+        raise ToolboxError("Response policy is not supported.")
 
     return ToolProfile(
         tool_id=data["tool_id"],
@@ -181,6 +185,7 @@ def _load_profile(manifest_path: Path) -> ToolProfile:
         timeout_seconds=data["timeout_seconds"],
         input_schema=json.loads(json.dumps(data["input_schema"])),
         output_schema=json.loads(json.dumps(data["output_schema"])),
+        response_policy=data["response_policy"],
         package_dir=str(package_dir),
     )
 
