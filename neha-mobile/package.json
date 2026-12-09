@@ -44,5 +44,10 @@
     "web": "expo start --web",
     "lint": "expo lint"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "terser": "5.51.3",
+    "ws@^7": "7.5.14"
+  }
 }
