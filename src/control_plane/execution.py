@@ -7,6 +7,15 @@ action completed. Model output never selects an executable handler.
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional
 
+try:
+    from .adapter_runner import (
+        AdapterCapacityError, AdapterTimeoutError, BoundedAdapterRunner,
+    )
+except ImportError:
+    from adapter_runner import (
+        AdapterCapacityError, AdapterTimeoutError, BoundedAdapterRunner,
+    )
+
 
 
 def _validate_json_schema(schema, value, path="$"):
@@ -70,7 +79,7 @@ class ExecutionOutcome:
 
     def __post_init__(self):
         if self.status not in {
-            "completed", "handoff_required", "unverified", "failed",
+            "completed", "handoff_required", "unverified", "timed_out", "failed",
             "unsupported", "authorization_denied",
         }:
             raise ValueError("Unsupported execution outcome status.")
@@ -119,6 +128,7 @@ class CentralExecutionEngine:
             clean[target] = adapter
         self.authorization_service = authorization_service
         self.adapters = clean
+        self.adapter_runner = BoundedAdapterRunner(max_workers=4)
 
     def execute(
         self, access_token: str, capability_id: str,
@@ -238,16 +248,43 @@ class CentralExecutionEngine:
                 "unsupported", "No trusted adapter is configured for this target.",
                 target, capability_id, owner_id,
             )
+        timeout_seconds = descriptor.get("timeout_seconds", 30)
+        if (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not 1 <= timeout_seconds <= 120
+        ):
+            timeout_seconds = 30
         try:
-            result = adapter(
-                descriptor=dict(descriptor),
-                arguments=clean_arguments,
-                owner_id=owner_id,
+            result = self.adapter_runner.run(
+                lambda: adapter(
+                    descriptor=dict(descriptor),
+                    arguments=clean_arguments,
+                    owner_id=owner_id,
+                ),
+                timeout_seconds=timeout_seconds,
+            )
+        except AdapterTimeoutError:
+            # A timed-out adapter may still complete a side effect. Never retry
+            # automatically; the owner must reconcile the uncertain outcome.
+            return ExecutionOutcome(
+                "timed_out",
+                "The tool exceeded its time limit. Its final result is unknown; do not retry it yet.",
+                target, capability_id, owner_id,
+                {"execution_state": "uncertain", "verification": "unverified",
+                 "retry_safe": False, "timeout_seconds": timeout_seconds},
+            )
+        except AdapterCapacityError:
+            return ExecutionOutcome(
+                "failed", "Tool execution is busy because previous calls have not finished.",
+                target, capability_id, owner_id,
+                {"execution_state": "not_started", "retry_safe": True},
             )
         except Exception:
             return ExecutionOutcome(
                 "failed", "The trusted execution adapter failed safely.",
                 target, capability_id, owner_id,
+                {"execution_state": "failed", "verification": "unverified"},
             )
 
         if isinstance(result, ExecutionOutcome):
@@ -279,9 +316,18 @@ class CentralExecutionEngine:
                 "failed", "Execution adapter returned malformed result data.",
                 target, capability_id, owner_id,
             )
+        clean_data = dict(data)
+        if status == "completed":
+            # Read-only Toolbox tools are verified by their validated result.
+            # Any tool that can change state must provide explicit verification.
+            if source == "toolbox" and descriptor.get("read_only") is True:
+                clean_data["verification"] = "verified"
+            elif clean_data.get("verification") != "verified":
+                status = "unverified"
+                clean_data["verification"] = "unverified"
         try:
             return ExecutionOutcome(
-                status, message, target, capability_id, owner_id, dict(data),
+                status, message, target, capability_id, owner_id, clean_data,
             )
         except (TypeError, ValueError):
             return ExecutionOutcome(
