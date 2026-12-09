@@ -594,6 +594,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
         self.send_json(404, {"error": "Not found"})
 
     def do_POST(self):
+        request_started = time.perf_counter()
         if self.path == "/auth/challenge":
             try:
                 self.send_json(200, {"success": True, **owner_auth.create_challenge()})
@@ -784,6 +785,7 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/chat/approve":
+            approval_started = time.perf_counter()
             plan_id = payload.get("plan_id")
             if payload.get("owner_confirmed") is not True or not isinstance(plan_id, str):
                 self.send_json(403, {"success": False, "error": "Explicit owner confirmation is required"})
@@ -918,6 +920,9 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 else:
                     response["reply"] = "The plan stopped after a step failed. Earlier attempted steps may not be reversible."
                 response["launch_urls"] = [item["launch_url"] for item in results if item.get("launch_url")]
+                response["timings_ms"] = {
+                    "execution_total": round((time.perf_counter() - approval_started) * 1000, 2),
+                }
                 self.send_json(200, response)
             except AuthorizationError:
                 self.send_json(401, {"success": False, "error": "Login required"})
@@ -1061,13 +1066,18 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 # A fresh request invalidates any older, unconfirmed plan.
                 _pending_chat_plans.pop(owner_id, None)
 
+            planning_started = time.perf_counter()
             routed = request_orchestrator.handle(
                 message.strip(),
                 history=safe_history,
                 user_id=NEHA_CLOUD_OWNER_ID or None,
             )
+            planning_ms = round((time.perf_counter() - planning_started) * 1000, 2)
             route = routed.get("route")
-            response_data = {"reply": str(routed.get("reply", "")), "route": route}
+            response_data = {
+                "reply": str(routed.get("reply", "")), "route": route,
+                "timings_ms": {"planning": planning_ms},
+            }
 
             if route == "action_plan":
                 service = get_action_service()
