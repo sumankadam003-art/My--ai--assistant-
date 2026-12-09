@@ -27,6 +27,7 @@ try:
     from .control_plane.task_store import PersistentPendingPlanStore
     from .control_plane.execution_journal import PersistentExecutionJournal
     from .toolbox.runtime import ToolboxRuntime
+    from .toolbox.response_interpreter import interpret_tool_result
 except ImportError:
     from neha_gateway import NehaGateway
     from request_orchestrator import RequestOrchestrator
@@ -46,6 +47,7 @@ except ImportError:
     from control_plane.task_store import PersistentPendingPlanStore
     from control_plane.execution_journal import PersistentExecutionJournal
     from toolbox.runtime import ToolboxRuntime
+    from toolbox.response_interpreter import interpret_tool_result
 
 # Keep this API on loopback. Do not expose it to a LAN or public interface.
 HOST = os.getenv("NEHA_API_HOST", "127.0.0.1")
@@ -885,11 +887,27 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     "total_steps": len(steps),
                 }
                 if all_toolbox_completed:
-                    response["reply"] = results[0].get("message", "Tool completed successfully.")
-                    response["tool_results"] = [
-                        {"tool_id": step["tool_id"], "data": result.get("data", {})}
-                        for step, result in zip(steps, results)
-                    ]
+                    interpreted = []
+                    for step, result in zip(steps, results):
+                        policy = step.get("response_policy")
+                        item = interpret_tool_result(
+                            tool_id=step["tool_id"],
+                            status=result.get("status", "failed"),
+                            data=result.get("data", {}),
+                            message=result.get("message", ""),
+                            response_policy=policy,
+                        )
+                        interpreted.append({
+                            "tool_id": step["tool_id"],
+                            "data": result.get("data", {}),
+                            "response_mode": item["mode"],
+                            "reply": item["reply"],
+                            "show_result": item["show_result"],
+                            "show_technical_details": item["show_technical_details"],
+                        })
+                    visible_replies = [item["reply"] for item in interpreted if item["reply"]]
+                    response["reply"] = "\n".join(visible_replies) or "Done."
+                    response["tool_results"] = interpreted
                 elif len(results) == 1 and results[0].get("sms_payload"):
                     response["sms_payload"] = results[0]["sms_payload"]
                     response["reply"] = "The SMS details are ready for review in Android's SMS composer. Press Send yourself to send it."
