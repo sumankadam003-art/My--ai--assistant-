@@ -33,6 +33,7 @@ def _profile(root, *, tool_id="utility.test_tool", read_only=True, timeout=2):
         "reversible": True,
         "idempotent": True,
         "timeout_seconds": timeout,
+        "response_policy": "summary",
         "input_schema": {
             "type": "object",
             "properties": {},
