@@ -136,7 +136,8 @@ def test_central_authorization_and_execution_run_low_risk_toolbox_tool():
     )
 
     assert outcome.status == "completed", outcome.to_dict()
-    assert outcome.data == {"result": 81}
+    assert outcome.data["result"] == 81
+    assert outcome.data["verification"] == "verified"
 
 
 def test_toolbox_execution_rejects_wrong_target():
