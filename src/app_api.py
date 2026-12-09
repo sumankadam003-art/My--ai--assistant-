@@ -285,13 +285,22 @@ def _execute_toolbox_request(token, tool_id, arguments):
         approval_token=approval_token,
     )
     result = outcome.to_dict()
+    response_status = (
+        "executed_unverified"
+        if outcome.status in {"unverified", "timed_out"}
+        else outcome.status
+    )
     return {
         "success": outcome.status == "completed",
-        "status": outcome.status,
+        "status": response_status,
+        "execution_status": outcome.status,
         "tool_id": tool_id,
         "message": outcome.message,
         "data": dict(outcome.data),
-        "verification": "verified" if outcome.status == "completed" else "not_performed",
+        "verification": outcome.data.get(
+            "verification",
+            "verified" if outcome.status == "completed" else "unverified",
+        ),
     }
 
 
