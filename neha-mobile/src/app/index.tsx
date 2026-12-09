@@ -339,11 +339,11 @@ export default function HomeScreen() {
       if (data.pending_plan && typeof data.pending_plan.plan_id === 'string' && Array.isArray(data.pending_plan.steps)) {
         const planId = data.pending_plan.plan_id;
         const details = data.pending_plan.steps.map((step, index) =>
-          `${index + 1}. ${String(step.action || 'Unknown action')}\\n${JSON.stringify(step.arguments || {})}`
-        ).join('\\n\\n');
+          `${index + 1}. ${String(step.action || 'Unknown action')}\n${JSON.stringify(step.arguments || {})}`
+        ).join('\n\n');
         Alert.alert(
           'Review action plan',
-          `Neha proposes these actions:\\n\\n${details}\\n\\nYour signed-in owner session and explicit approval are required. Actions run in order; if a later step fails, earlier steps may already have happened.`,
+          `Neha proposes these actions:\n\n${details}\n\nYour signed-in owner session and explicit approval are required. Actions run in order; if a later step fails, earlier steps may already have happened.`,
           [
             { text: 'Cancel', style: 'cancel', onPress: () => { void cancelChatPlan(planId); } },
             { text: 'Approve plan', style: 'default', onPress: () => { void approveChatPlan(planId); } },
