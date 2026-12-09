@@ -34,6 +34,7 @@ def _manifest(tool_id="utility.example"):
             "required": ["result"],
             "additionalProperties": False,
         },
+        "response_policy": "summary",
     }
 
 
