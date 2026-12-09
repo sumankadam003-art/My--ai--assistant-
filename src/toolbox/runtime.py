@@ -65,7 +65,7 @@ class ToolboxRuntime:
 
     def execute(self, tool_id, arguments):
         profile = self.registry.get(tool_id)
-        trusted = _TRUSTED_HANDLERS.get(tool_id)
+        trusted = self._handlers.get(tool_id)
         if trusted is None:
             raise ToolboxRuntimeError("No application-trusted handler is registered for this tool.")
         expected_handler, handler, expected_target = trusted
