@@ -110,7 +110,14 @@ class CentralExecutionEngineTests(unittest.TestCase):
             "source": "app_connector",
             "input_schema": {"type": "object", "properties": {}},
         }
-        result = self.engine.execute(
+        engine = CentralExecutionEngine(
+            authorization_service=self.auth,
+            adapters={"app_connector": lambda **kwargs: {
+                "status": "completed",
+                "message": "Connector adapter returned without verification.",
+            }},
+        )
+        result = engine.execute(
             "session", "app.demo.change", {},
             target="app_connector", approval_token="receipt",
         )
