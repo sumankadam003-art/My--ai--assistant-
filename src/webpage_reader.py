@@ -103,13 +103,13 @@ class _PageParser(HTMLParser):
         if tag == "title" and self._title_depth:
             self._title_depth -= 1
         if self._heading_tag == tag and self._heading_parts is not None:
-            heading_text = self._clean(" ".join(self._heading_parts))
+            heading_text = self._clean("".join(self._heading_parts))
             if heading_text:
                 self.headings.append({"level": int(tag[1]), "text": heading_text})
             self._heading_tag = None
             self._heading_parts = None
         if tag == "a" and self._anchor:
-            label = self._clean(" ".join(self._link_text))
+            label = self._clean("".join(self._link_text))
             self.links.append({"text": label, "url": self._anchor})
             self._anchor = None
             self._link_text = []
@@ -119,16 +119,15 @@ class _PageParser(HTMLParser):
     def handle_data(self, data):
         if self._skip_depth:
             return
-        value = self._clean(data)
-        if not value:
+        if not data:
             return
         if self._title_depth:
-            self.title_parts.append(value)
-        self.text_parts.append(value)
+            self.title_parts.append(data)
+        self.text_parts.append(data)
         if self._heading_parts is not None:
-            self._heading_parts.append(value)
+            self._heading_parts.append(data)
         if self._anchor is not None:
-            self._link_text.append(value)
+            self._link_text.append(data)
 
 
 def _validate_url(url: str):
@@ -322,14 +321,15 @@ def read_webpage(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = M
         # HTMLParser is intentionally tolerant; retain content parsed so far.
         pass
 
-    text = re.sub(r"[ \t]+", " ", " ".join(parser.text_parts))
-    text = re.sub(r"\s*\n\s*", "\n", text)
+    text = "".join(parser.text_parts)
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if not text:
         raise EmptyPageError()
 
     metadata = parser.metadata
-    title = " ".join(parser.title_parts).strip() or metadata.get("og:title") or metadata.get("twitter:title")
+    title = _PageParser._clean("".join(parser.title_parts)) or metadata.get("og:title") or metadata.get("twitter:title")
     description = metadata.get("description") or metadata.get("og:description") or metadata.get("twitter:description")
     canonical = metadata.get("canonical") or result["url"]
     if not _safe_link_url(canonical):
