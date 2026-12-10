@@ -124,3 +124,33 @@ Implementation and verification complete.
 - Repository secret-file guard: passed.
 - Phase 4 status: **complete and CI-verified**.
 - No pull request was created and no branch was merged.
+
+## Phase 5 — Research Intelligence
+
+Implementation complete; automated CI verification pending.
+
+### Implementation
+- Added `src/research_intelligence.py` as a provider-independent evidence and analysis layer. It does not perform network requests, import provider adapters, or call Gemini/Groq.
+- Added bounded `ResearchLimits`, validated subquestion suggestions, stable source/passage/claim identifiers, source metadata normalization, content hashes, and evidence passages with locators.
+- Added deterministic sentence-candidate extraction. These are source statements to inspect, not automatically verified facts. Evaluative or qualified wording receives an explicit heuristic label; provider-proposed claims retain a separate label.
+- Added an optional model-proposal validation boundary. A proposed claim is accepted only when its quoted text matches an existing evidence passage; source and passage identifiers are derived from the matched evidence. Fabricated or unlinked quotes are rejected.
+- Added claim-to-evidence assessments, same-domain versus multi-domain support labels, and conservative possible-conflict detection for lexically similar claims with differing numbers or negation. This is not semantic entailment or definitive contradiction detection.
+- Added transparent lexical source-relevance indicators and observable metadata indicators. Neither is a source-trust or truth score.
+- Added publication/update freshness labels with unknown-date handling. The update date is used when available; age is not treated as proof of reliability.
+- Added citation-ID validation and a bounded reasoning-payload builder that has no inputs for history, memories, owner identity, credentials, or device actions.
+- Extended `read_pdf()` additively with per-page extracted text so evidence passages can cite a PDF page. Existing combined `text` remains available for compatibility.
+
+### Tests and CI registration
+- Added `tests/test_research_intelligence.py` for bounded planning, evidence normalization and limits, stable IDs, PDF page provenance, candidate extraction, provider quote validation, fabricated citation rejection, same-domain/multi-domain support, numeric and negation conflicts, freshness, source indicators, privacy payload shape, lexical relevance, and end-to-end fixture analysis.
+- Extended the Phase 4 generated-PDF test to verify page-level text output.
+- Registered `tests.test_research_intelligence` in the backend CI workflow.
+- CI result will be recorded after the full workflow completes.
+
+### Privacy finding and boundary
+- Corrected `docs/AI_PROVIDER_PRIVACY.md`: the previous statement that ordinary chat never forwards history or saved memories did not match runtime code. The document now accurately records selected cloud-memory context, bounded recent turns, and the separate bounded memory-extraction provider call.
+- The Phase 5 reasoning-payload builder contains only the research question and bounded source evidence. Phase 5 does not call external providers and does not change ordinary chat or device-action behavior.
+- Ordinary-chat history/memory forwarding remains a separate owner-approved privacy-hardening and release follow-up. This Phase 5 change does not claim to resolve it.
+
+### Scope boundary
+- No ResearchController, chat-intent routing, API response changes, persistent research history, report store, mobile citation UI, browser renderer, or provider invocation was added. These remain Phases 6–7 or separate follow-up work.
+- No web-scale crawl, semantic fact-checking guarantee, semantic entailment engine, or opaque credibility/confidence score is claimed.
