@@ -175,7 +175,7 @@ class ResearchReportingTests(unittest.TestCase):
             "Q", sample_payload(), unresolved_questions=["Need a second source."],
         )
         self.assertIn("Need a second source", built["markdown"])
-        self.assertIn("Only one source was retrieved.", built["markdown"])
+        self.assertIn("Only one source was retrieved", built["markdown"])
 
     def test_invalid_report_question_rejected(self):
         with self.assertRaises(ResearchReportingError):
