@@ -46,6 +46,10 @@ class CanonicalizationTests(unittest.TestCase):
         self.assertGreater(ranked[0].relevance_score, 0)
         self.assertLessEqual(ranked[0].relevance_score, 1)
 
+    def test_query_tokenization_supports_unicode_text(self):
+        self.assertIn("भारत", discovery._tokens("भारत AI"))
+        self.assertIn("ai", discovery._tokens("भारत AI"))
+
     def test_normalization_discards_unsafe_candidate_urls(self):
         ranked = discovery.normalize_candidates(
             [candidate("javascript:alert(1)", "bad"), candidate("https://good.example/path", "good")]
