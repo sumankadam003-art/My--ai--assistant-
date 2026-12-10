@@ -36,3 +36,22 @@ def test_unit_converter_supported_conversions(value, source, target, expected):
 def test_unit_converter_rejects_invalid_or_incompatible_inputs(arguments):
     with pytest.raises(ValueError):
         unit_convert.run(arguments)
+
+
+def test_unit_converter_is_discovered_and_runs_through_trusted_runtime():
+    from src.toolbox.registry import ToolboxRegistry
+    from src.toolbox.runtime import ToolboxRuntime
+
+    registry = ToolboxRegistry()
+    registry.discover()
+    runtime = ToolboxRuntime(registry)
+
+    assert runtime.supports("utility.unit_convert")
+    result = runtime.execute(
+        "utility.unit_convert",
+        {"value": 2, "from_unit": "km", "to_unit": "m"},
+    )
+    assert result["status"] == "completed"
+    assert result["data"]["result"] == pytest.approx(2000)
+    assert result["data"]["from_unit"] == "km"
+    assert result["data"]["to_unit"] == "m"
