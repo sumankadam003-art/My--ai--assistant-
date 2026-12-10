@@ -60,6 +60,7 @@ jobs:
               "tests.test_batch_two_recovery",
               "tests.test_unsupported_app_launch",
               "tests.test_chat_memory_compaction",
+              "tests.test_webpage_reader",
           ])
           suite = unittest.TestSuite(
               loader.loadTestsFromName(module) for module in modules
