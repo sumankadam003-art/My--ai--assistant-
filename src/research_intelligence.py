@@ -13,7 +13,7 @@ from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
 import re
-from typing import Any, Callable, Iterable
+from typing import Any, Iterable
 from urllib.parse import urlsplit
 
 
@@ -60,7 +60,7 @@ def _domain(url: str) -> str | None:
         return None
 
 
-def _valid_public_url(value: Any) -> bool:
+def _valid_http_url(value: Any) -> bool:
     if not isinstance(value, str) or len(value) > 4096:
         return False
     try:
@@ -211,7 +211,11 @@ def plan_subquestions(
         iterator = iter(proposed)
     except TypeError:
         raise ResearchIntelligenceError("Subquestions must be iterable.", "invalid_plan") from None
+    examined = 0
     for raw in iterator:
+        examined += 1
+        if examined > limits.max_subquestions * 10:
+            break
         item = _clean_text(raw, 500)
         key = _normalise(item)
         if not item or key in seen:
@@ -284,20 +288,24 @@ def prepare_evidence(
     if isinstance(source_records, (str, bytes)):
         raise ResearchIntelligenceError("Sources must be a list of records.", "invalid_sources")
     try:
-        records = list(source_records)
+        iterator = iter(source_records)
     except TypeError:
         raise ResearchIntelligenceError("Sources must be iterable.", "invalid_sources") from None
 
-    if len(records) > limits.max_sources:
-        limitations.append(f"Only the first {limits.max_sources} sources were processed.")
+    records = []
+    for index, record in enumerate(iterator):
+        if index >= limits.max_sources:
+            limitations.append(f"Only the first {limits.max_sources} sources were processed.")
+            break
+        records.append(record)
     seen_urls = set()
-    for record in records[:limits.max_sources]:
+    for record in records:
         if not isinstance(record, dict):
             limitations.append("A malformed source record was skipped.")
             continue
         url = record.get("final_url") or record.get("url")
         canonical = record.get("canonical_url") or url
-        if not _valid_public_url(url) or not _valid_public_url(canonical):
+        if not _valid_http_url(url) or not _valid_http_url(canonical):
             limitations.append("A source with an invalid HTTP(S) URL was skipped.")
             continue
         canonical_key = _normalise(canonical)
@@ -401,13 +409,22 @@ def validate_model_claims(
     The quote is checked after whitespace normalization, and source identity is
     derived from the matched passage rather than trusted from model output.
     """
+    if not isinstance(max_claims, int) or not 1 <= max_claims <= 500:
+        raise ResearchIntelligenceError("max_claims must be between 1 and 500.", "invalid_limit")
     passage_map = {item.passage_id: item for item in passages if isinstance(item, EvidencePassage)}
     accepted: list[ExtractedClaim] = []
     rejected: list[dict[str, str]] = []
     seen = set()
     if isinstance(proposed_claims, (str, bytes)):
         raise ResearchIntelligenceError("Proposed claims must be a list.", "invalid_claims")
-    for item in proposed_claims:
+    try:
+        iterator = iter(proposed_claims)
+    except TypeError:
+        raise ResearchIntelligenceError("Proposed claims must be iterable.", "invalid_claims") from None
+    for index, item in enumerate(iterator):
+        if index >= max_claims * 5:
+            rejected.append({"claim": "", "reason": "proposal_scan_limit_reached"})
+            break
         if len(accepted) >= max_claims:
             rejected.append({"claim": "", "reason": "claim_limit_reached"})
             break
