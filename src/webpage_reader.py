@@ -330,6 +330,9 @@ def read_webpage(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = M
         redirects += 1
 
     content_type = result["headers"].get("content-type", "")
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    if media_type not in {"text/html", "application/xhtml+xml"}:
+        raise WebpageReadError("The URL did not return an HTML page.", "unsupported_content_type")
     html = _decode_html(result["body"], content_type)
     parser = _PageParser(result["url"])
     try:
