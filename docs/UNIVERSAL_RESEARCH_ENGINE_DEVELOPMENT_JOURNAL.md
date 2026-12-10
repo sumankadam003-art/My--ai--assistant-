@@ -44,3 +44,32 @@ The first test run exposed two issues: an incorrect canonical-URL expectation in
 - Final verified commit: `1c917bfab045d8c9ce619a9d399aaa10a41d3ecb`
 - No merge or pull request was created.
 - No changes were made to chat routing, provider logic, mobile UI, or device-action execution.
+
+
+## Phase 3 — Source Discovery Engine
+
+Implementation added; automated verification is pending.
+
+### Scope implemented
+- Added \`src/source_discovery.py\` as a provider-independent discovery layer with no commercial search API dependency.
+- Public HTML discovery uses DuckDuckGo's public HTML search page; open-source repository discovery uses GitHub's public HTML repository search page. Both are best-effort interfaces and may fail when the sites change or restrict automated access.
+- RSS 2.0, Atom, and sitemap URL-set/index parsing are supported through bounded public HTTP retrieval.
+- Added a small explicit public feed seed catalogue for arXiv AI, astrophysics and physics feeds, plus the GitHub Blog feed.
+- Results normalize to structured \`SourceCandidate\` records with source URL, canonical URL, title/snippet, source type, discovery method, discovery timestamp, publication date or sitemap last-modified date where available.
+- URL canonicalization removes fragments and common tracking parameters; duplicate canonical URLs are collapsed.
+- Ranking uses transparent lexical overlap between query terms and title/snippet/path. It is a relevance heuristic, not a source-credibility or truth score.
+- Discovery reports retain methods attempted, partial failures, and explicit completed/partial/failed status.
+- Discovery sends only the user's search query to public search pages. It does not send chat history, personal memories, credentials, or provider keys.
+
+### Safety boundaries
+- HTTP(S) only; standard ports only; credentials and control characters in URLs rejected.
+- DNS answers are validated and connections pinned to public IPs; private/restricted destinations are rejected.
+- TLS certificate validation remains enabled; redirects, response sizes, timeouts and accepted content types are bounded.
+- Robots.txt is checked and disallowed retrieval is stopped; robots policy lookup failures fail closed.
+- Per-domain request spacing is applied; no automatic retries, CAPTCHA handling, login, paywall bypass, cookies, browser JavaScript, or arbitrary code execution.
+- RSS/Atom and sitemap XML reject DTD/entity declarations and are parsed with the standard library.
+- No existing Python files were replaced; the discovery engine is a new module and reuses the existing webpage reader for HTML pages.
+
+### Verification plan
+- Added \`tests/test_source_discovery.py\` and registered it in \`.github/workflows/neha-ci.yml\`.
+- Targeted and full CI results will be recorded after the workflow completes.
