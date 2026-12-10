@@ -73,3 +73,14 @@ Implementation added; automated verification is pending.
 ### Verification plan
 - Added \`tests/test_source_discovery.py\` and registered it in \`.github/workflows/neha-ci.yml\`.
 - Targeted and full CI results will be recorded after the workflow completes.
+
+
+### Phase 3 implementation refinements and final verification status
+- Added the provider-independent \`SearchAdapter\` protocol and injectable adapters so future discovery sources can be added without changing the orchestration contract.
+- Added query-length and result-limit validation, Unicode-aware lexical matching, deterministic canonical URL handling that preserves non-tracking query parameter order, and per-domain request spacing.
+- Feed and sitemap redirects are checked against robots policy before the redirect destination is fetched.
+- The best-matching duplicate candidate is retained rather than blindly keeping the first URL occurrence.
+- Final Phase 3 code commit: \`7d5da0c4287ed43006d6172d47a5641dec8d99aa\`.
+- Final Phase 3 test commit: \`81b6ef7f83f5fc6ae4f705f75c1ab8950cabea64\`.
+- The GitHub Actions connector did not report a workflow run for the implementation commits, despite the test module being registered in CI. The existing passing run #743 applies to the earlier baseline only. **No claim is made that the new discovery tests or full regression suite have passed.**
+- Phase 3 status remains **implementation committed; verification pending**. Do not begin Phase 4 until the new tests and regression suite have been run successfully.
