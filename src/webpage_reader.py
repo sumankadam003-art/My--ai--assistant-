@@ -227,7 +227,7 @@ def _request_once(url: str, timeout: int, max_bytes: int):
                 headers={
                     "Host": host_header,
                     "User-Agent": "NehaResearchReader/1.0",
-                    "Accept": "text/html,application/xhtml+xml;q=0.9",
+                    "Accept": "text/html,application/xhtml+xml,application/pdf;q=0.8",
                     "Accept-Encoding": "identity",
                     "Connection": "close",
                 },
@@ -242,8 +242,8 @@ def _request_once(url: str, timeout: int, max_bytes: int):
             if status < 200 or status >= 300:
                 raise WebpageReadError(f"The webpage returned HTTP {status}.", "http_error")
             content_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
-            if content_type not in {"text/html", "application/xhtml+xml"}:
-                raise WebpageReadError("The URL did not return an HTML page.", "unsupported_content_type")
+            if content_type not in {"text/html", "application/xhtml+xml", "application/pdf"}:
+                raise WebpageReadError("The URL did not return a supported HTML or PDF resource.", "unsupported_content_type")
             content_encoding = headers.get("content-encoding", "identity").lower().strip()
             if content_encoding not in {"", "identity"}:
                 raise WebpageReadError("Compressed webpage responses are not supported.", "unsupported_encoding")
@@ -346,7 +346,14 @@ def read_webpage(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = M
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     text = re.sub(r" *\n *", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    js_signals = _javascript_signals(html)
+    likely_js = bool(js_signals) and len(text) < 300
     if not text:
+        if js_signals:
+            raise WebpageReadError(
+                "This page appears to require JavaScript rendering; the HTTP reader does not execute JavaScript.",
+                "javascript_required",
+            )
         raise EmptyPageError()
 
     metadata = parser.metadata
@@ -376,7 +383,191 @@ def read_webpage(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = M
         "text": text,
         "bytes_read": len(result["body"]),
         "redirect_count": redirects,
+        "rendering_status": "likely_javascript_required" if likely_js else "static_html",
+        "javascript_signals": js_signals,
     }
+
+
+def _javascript_signals(html: str):
+    """Return conservative indicators that a page may need a JS renderer.
+
+    This inspects source text only; it never executes scripts.
+    """
+    checks = (
+        ("app_root", r"""(?:id|data-app)=["'](?:root|app|__next|__nuxt)["']"""),
+        ("react_root", r"""data-reactroot|data-reactid"""),
+        ("angular_app", r"""ng-version=["']"""),
+        ("next_data", r"""__NEXT_DATA__"""),
+        ("nuxt_payload", r"""__NUXT__"""),
+        ("module_script", r"""<script[^>]+type=["']module["']"""),
+        ("noscript_notice", r"""<noscript[^>]*>[^<]*(?:javascript|enable|required)"""),
+    )
+    lowered = html.lower()
+    return [name for name, pattern in checks if re.search(pattern, lowered, re.I)]
+
+
+def read_linked_pages(page: dict, selected_urls=None, *, max_pages: int = 3,
+                      same_origin_only: bool = True, timeout: int = DEFAULT_TIMEOUT,
+                      max_bytes: int = MAX_BYTES):
+    """Read a bounded set of links extracted from a previously read page.
+
+    Only URLs actually present in the page's links may be selected. Every
+    destination is revalidated by read_webpage, including DNS and redirects.
+    Cross-origin navigation is blocked by default.
+    """
+    if not isinstance(page, dict) or not isinstance(page.get("url"), str):
+        raise WebpageReadError("A previously read page is required.", "invalid_navigation_source")
+    if not isinstance(max_pages, int) or not 1 <= max_pages <= 5:
+        raise WebpageReadError("max_pages must be between 1 and 5.", "invalid_limit")
+    source_url, source_scheme, source_host, source_port, _ = _validate_url(page["url"])
+    source_origin = (source_scheme, source_host.lower(), source_port)
+    links = page.get("links")
+    if not isinstance(links, list):
+        raise WebpageReadError("The source page has no valid link list.", "invalid_navigation_source")
+
+    available = {}
+    for link in links:
+        if not isinstance(link, dict) or not isinstance(link.get("url"), str):
+            continue
+        try:
+            normalized, scheme, host, port, _ = _validate_url(link["url"])
+        except WebpageReadError:
+            continue
+        available.setdefault(normalized, {"text": str(link.get("text") or "")[:300], "url": normalized})
+    if selected_urls is None:
+        requested = list(available)
+    else:
+        if not isinstance(selected_urls, (list, tuple)):
+            raise WebpageReadError("selected_urls must be a list.", "invalid_navigation_selection")
+        requested = []
+        for raw in selected_urls:
+            normalized, *_ = _validate_url(raw)
+            if normalized not in available:
+                raise WebpageReadError("Navigation is limited to links extracted from the source page.", "unlisted_link")
+            if normalized not in requested:
+                requested.append(normalized)
+
+    results, errors, visited = [], [], set()
+    for destination in requested:
+        if len(results) + len(errors) >= max_pages:
+            break
+        if destination in visited:
+            continue
+        visited.add(destination)
+        _, scheme, host, port, _ = _validate_url(destination)
+        if same_origin_only and (scheme, host.lower(), port) != source_origin:
+            errors.append({"url": destination, "code": "cross_origin_blocked",
+                           "error": "Cross-origin navigation is disabled for this request."})
+            continue
+        try:
+            result = read_webpage(destination, timeout=timeout, max_bytes=max_bytes)
+            results.append({"link": available[destination], "page": result})
+        except WebpageReadError as error:
+            errors.append({"url": destination, "code": error.code, "error": str(error)})
+    return {
+        "source_url": source_url,
+        "pages": results,
+        "errors": errors,
+        "status": "completed" if not errors else ("partial" if results else "failed"),
+    }
+
+
+def read_pdf(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = 5 * 1024 * 1024,
+             max_pages: int = 40, max_chars: int = 200_000,
+             max_redirects: int = MAX_REDIRECTS):
+    """Download and extract text from one public PDF within strict resource limits.
+
+    Requires the lightweight, pure-Python pypdf package. Password-protected
+    PDFs are not opened, and image-only PDFs are reported without pretending
+    OCR was performed.
+    """
+    if not isinstance(timeout, (int, float)) or timeout <= 0 or timeout > 60:
+        raise WebpageReadError("Timeout must be between 0 and 60 seconds.", "invalid_limit")
+    if not isinstance(max_bytes, int) or not 1 <= max_bytes <= 5 * 1024 * 1024:
+        raise WebpageReadError("PDF max_bytes must be between 1 byte and 5 MiB.", "invalid_limit")
+    if not isinstance(max_pages, int) or not 1 <= max_pages <= 40:
+        raise WebpageReadError("PDF max_pages must be between 1 and 40.", "invalid_limit")
+    if not isinstance(max_chars, int) or not 1 <= max_chars <= 200_000:
+        raise WebpageReadError("PDF max_chars must be between 1 and 200000.", "invalid_limit")
+    if not isinstance(max_redirects, int) or not 0 <= max_redirects <= MAX_REDIRECTS:
+        raise WebpageReadError("max_redirects must be between 0 and 5.", "invalid_limit")
+
+    current_url, *_ = _validate_url(url)
+    visited, redirects = set(), 0
+    while True:
+        if current_url in visited:
+            raise WebpageReadError("The PDF URL returned a redirect loop.", "redirect_loop")
+        visited.add(current_url)
+        result = _request_once(current_url, timeout, max_bytes)
+        if "redirect" not in result:
+            break
+        destination = result["redirect"]
+        if not destination:
+            raise WebpageReadError("The PDF URL returned an invalid redirect.", "invalid_redirect")
+        if redirects >= max_redirects:
+            raise WebpageReadError("The PDF URL exceeded the redirect limit.", "too_many_redirects")
+        current_url, *_ = _validate_url(destination)
+        redirects += 1
+
+    content_type = result["headers"].get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type != "application/pdf" or not result["body"].startswith(b"%PDF-"):
+        raise WebpageReadError("The URL did not return a valid PDF resource.", "invalid_pdf")
+    try:
+        from pypdf import PdfReader
+    except ImportError as error:
+        raise WebpageReadError("PDF extraction requires the pypdf package.", "pdf_dependency_missing") from error
+
+    try:
+        from io import BytesIO
+        reader = PdfReader(BytesIO(result["body"]), strict=False)
+        if reader.is_encrypted:
+            raise WebpageReadError("Password-protected PDFs are not supported.", "encrypted_pdf")
+        page_count = len(reader.pages)
+        if page_count > max_pages:
+            raise WebpageReadError("The PDF exceeded the configured page limit.", "pdf_too_many_pages")
+        chunks, truncated = [], False
+        remaining = max_chars
+        for pdf_page in reader.pages:
+            if remaining <= 0:
+                truncated = True
+                break
+            extracted = pdf_page.extract_text() or ""
+            extracted = extracted.strip()
+            if extracted:
+                piece = extracted[:remaining]
+                chunks.append(piece)
+                remaining -= len(piece)
+                if len(piece) < len(extracted):
+                    truncated = True
+                    break
+        text = "\n\n".join(chunks).strip()
+        if not text:
+            raise WebpageReadError(
+                "The PDF contains no extractable text. It may be image-only; OCR is not performed.",
+                "pdf_no_extractable_text",
+            )
+        metadata = reader.metadata
+        return {
+            "url": result["url"],
+            "final_url": result["url"],
+            "content_type": content_type,
+            "bytes_read": len(result["body"]),
+            "page_count": page_count,
+            "text": text,
+            "truncated": truncated,
+            "metadata": {
+                "title": str(metadata.title) if metadata and metadata.title else None,
+                "author": str(metadata.author) if metadata and metadata.author else None,
+                "subject": str(metadata.subject) if metadata and metadata.subject else None,
+                "creator": str(metadata.creator) if metadata and metadata.creator else None,
+                "creation_date": str(metadata.creation_date) if metadata and metadata.creation_date else None,
+            },
+            "redirect_count": redirects,
+        }
+    except WebpageReadError:
+        raise
+    except Exception as error:
+        raise WebpageReadError("The PDF could not be parsed safely.", "pdf_parse_error") from error
 
 
 if __name__ == "__main__":
