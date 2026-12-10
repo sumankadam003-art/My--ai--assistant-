@@ -48,6 +48,7 @@ class _PageParser(HTMLParser):
         self.metadata = {}
         self._skip_depth = 0
         self._title_depth = 0
+        self._head_depth = 0
         self._heading_tag = None
         self._heading_parts = None
         self._anchor = None
@@ -64,6 +65,9 @@ class _PageParser(HTMLParser):
             self._skip_depth += 1
             return
         if self._skip_depth:
+            return
+        if tag == "head":
+            self._head_depth += 1
             return
 
         if tag == "title":
@@ -100,6 +104,10 @@ class _PageParser(HTMLParser):
             return
         if self._skip_depth:
             return
+        if tag == "head":
+            if self._head_depth:
+                self._head_depth -= 1
+            return
         if tag == "title" and self._title_depth:
             self._title_depth -= 1
         if self._heading_tag == tag and self._heading_parts is not None:
@@ -123,6 +131,9 @@ class _PageParser(HTMLParser):
             return
         if self._title_depth:
             self.title_parts.append(data)
+            return
+        if self._head_depth:
+            return
         self.text_parts.append(data)
         if self._heading_parts is not None:
             self._heading_parts.append(data)
