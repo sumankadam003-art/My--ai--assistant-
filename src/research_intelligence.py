@@ -152,6 +152,16 @@ class ExtractedClaim:
     text: str
     evidence_passage_ids: tuple[str, ...]
     extraction_method: str = "sentence_candidate"
+    statement_type: str = "source_statement"
+
+
+@dataclass(frozen=True)
+class SourceRelevance:
+    source_id: str
+    matched_terms: tuple[str, ...]
+    query_terms: tuple[str, ...]
+    coverage_ratio: float
+    label: str
 
 
 @dataclass(frozen=True)
@@ -170,6 +180,7 @@ class ResearchAnalysis:
     passages: list[EvidencePassage] = field(default_factory=list)
     claims: list[ExtractedClaim] = field(default_factory=list)
     assessments: list[ClaimAssessment] = field(default_factory=list)
+    relevance: list[SourceRelevance] = field(default_factory=list)
     rejected_claims: list[dict[str, str]] = field(default_factory=list)
     subquestions: list[str] = field(default_factory=list)
     limitations: list[str] = field(default_factory=list)
@@ -180,6 +191,7 @@ class ResearchAnalysis:
             "passages": [asdict(item) for item in self.passages],
             "claims": [asdict(item) for item in self.claims],
             "assessments": [asdict(item) for item in self.assessments],
+            "relevance": [asdict(item) for item in self.relevance],
             "rejected_claims": list(self.rejected_claims),
             "subquestions": list(self.subquestions),
             "limitations": list(self.limitations),
@@ -394,6 +406,7 @@ def extract_candidate_claims(
             claim_id="cl_" + _hash(key)[:20],
             text=item["text"],
             evidence_passage_ids=tuple(item["passages"]),
+            statement_type=_statement_type(item["text"]),
         ))
     return claims
 
@@ -448,8 +461,50 @@ def validate_model_claims(
         accepted.append(ExtractedClaim(
             claim_id="cl_" + _hash(key)[:20], text=claim_text,
             evidence_passage_ids=(passage.passage_id,), extraction_method="provider_proposal_verified",
+            statement_type="provider_proposed",
         ))
     return accepted, rejected
+
+
+def assess_source_relevance(
+    question: str,
+    sources: Iterable[ResearchSource],
+    passages: Iterable[EvidencePassage],
+) -> list[SourceRelevance]:
+    """Expose transparent lexical overlap; this is not semantic relevance or trust."""
+    query_terms = tuple(sorted({token.casefold() for token in _WORD_RE.findall(_normalise(question)) if len(token) > 2}))
+    passage_map: dict[str, list[str]] = {}
+    for passage in passages:
+        if isinstance(passage, EvidencePassage):
+            passage_map.setdefault(passage.source_id, []).append(passage.text)
+    output = []
+    for source in sources:
+        if not isinstance(source, ResearchSource):
+            continue
+        source_terms = {token.casefold() for token in _WORD_RE.findall(
+            _normalise(" ".join(passage_map.get(source.source_id, [])))
+        )}
+        matched = tuple(term for term in query_terms if term in source_terms)
+        ratio = len(matched) / len(query_terms) if query_terms else 0.0
+        label = "high_lexical_overlap" if ratio >= 0.5 else (
+            "some_lexical_overlap" if ratio >= 0.2 else "low_lexical_overlap"
+        )
+        output.append(SourceRelevance(
+            source_id=source.source_id, matched_terms=matched,
+            query_terms=query_terms, coverage_ratio=round(ratio, 3), label=label,
+        ))
+    return output
+
+
+def _statement_type(text: str) -> str:
+    """Flag evaluative/qualified wording without claiming semantic fact detection."""
+    tokens = {token.casefold() for token in _WORD_RE.findall(text)}
+    markers = {
+        "believe", "best", "worst", "should", "must", "may", "might",
+        "could", "likely", "unlikely", "probably", "possibly", "appears",
+        "suggests", "estimated", "estimate", "opinion",
+    }
+    return "opinion_or_qualified_statement" if tokens.intersection(markers) else "source_statement"
 
 
 def _numeric_tokens(text: str) -> tuple[str, ...]:
@@ -674,12 +729,13 @@ def analyse_research(
     )
     claims = extract_candidate_claims(passages, max_claims=limits.max_claims)
     assessments = assess_claims(claims, passages, sources)
+    relevance = assess_source_relevance(question, sources, passages)
     if not sources:
         limitations.append("No readable source text was available for evidence analysis.")
     if not claims:
         limitations.append("No sentence candidates met the extraction rules; this does not mean the sources contain no useful information.")
     return ResearchAnalysis(
         sources=sources, passages=passages, claims=claims,
-        assessments=assessments, subquestions=subquestions,
+        assessments=assessments, relevance=relevance, subquestions=subquestions,
         limitations=limitations,
     )
