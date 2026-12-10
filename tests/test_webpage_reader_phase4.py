@@ -1,0 +1,220 @@
+import sys
+import types
+import unittest
+from unittest.mock import patch
+
+import webpage_reader
+from webpage_reader import WebpageReadError
+
+
+def pdf_response(body=b"%PDF-1.7 fixture"):
+    return {
+        "url": "https://example.org/report.pdf",
+        "status": 200,
+        "headers": {"content-type": "application/pdf"},
+        "body": body,
+    }
+
+
+class ControlledNavigationTests(unittest.TestCase):
+    def setUp(self):
+        self.source = {
+            "url": "https://example.org/research",
+            "links": [
+                {"text": "Same origin", "url": "https://example.org/related"},
+                {"text": "External", "url": "https://outside.example/article"},
+                {"text": "Unsafe", "url": "javascript:alert(1)"},
+            ],
+        }
+
+    @patch("webpage_reader.read_webpage")
+    def test_reads_only_selected_links_from_source_page(self, read_page):
+        read_page.return_value = {"url": "https://example.org/related", "text": "Related"}
+        result = webpage_reader.read_linked_pages(
+            self.source, ["https://example.org/related"]
+        )
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(len(result["pages"]), 1)
+        self.assertEqual(result["pages"][0]["page"]["text"], "Related")
+        read_page.assert_called_once_with(
+            "https://example.org/related", timeout=15, max_bytes=1024 * 1024
+        )
+
+    @patch("webpage_reader.read_webpage")
+    def test_blocks_cross_origin_navigation_by_default(self, read_page):
+        result = webpage_reader.read_linked_pages(
+            self.source, ["https://outside.example/article"]
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["errors"][0]["code"], "cross_origin_blocked")
+        read_page.assert_not_called()
+
+    def test_rejects_urls_not_present_in_source_page(self):
+        with self.assertRaises(WebpageReadError) as caught:
+            webpage_reader.read_linked_pages(
+                self.source, ["https://example.org/not-listed"]
+            )
+        self.assertEqual(caught.exception.code, "unlisted_link")
+
+    def test_rejects_unsafe_selected_url(self):
+        with self.assertRaises(WebpageReadError) as caught:
+            webpage_reader.read_linked_pages(self.source, ["javascript:alert(1)"])
+        self.assertEqual(caught.exception.code, "unsupported_scheme")
+
+    def test_navigation_limits_are_bounded(self):
+        with self.assertRaises(WebpageReadError) as caught:
+            webpage_reader.read_linked_pages(self.source, max_pages=99)
+        self.assertEqual(caught.exception.code, "invalid_limit")
+
+    @patch("webpage_reader.read_webpage", side_effect=WebpageReadError("gone", "http_error"))
+    def test_navigation_reports_partial_or_failed_retrieval(self, read_page):
+        result = webpage_reader.read_linked_pages(
+            self.source, ["https://example.org/related"]
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["errors"][0]["code"], "http_error")
+
+
+class JavaScriptDetectionTests(unittest.TestCase):
+    def test_empty_javascript_shell_is_reported_explicitly(self):
+        body = '<html><body><div id="root"></div><script src="/app.js"></script></body></html>'
+        fake = {
+            "url": "https://example.org/app",
+            "status": 200,
+            "headers": {"content-type": "text/html"},
+            "body": body.encode(),
+        }
+        with patch.object(webpage_reader, "_request_once", return_value=fake):
+            with self.assertRaises(WebpageReadError) as caught:
+                webpage_reader.read_webpage("https://example.org/app")
+        self.assertEqual(caught.exception.code, "javascript_required")
+
+    def test_sparse_page_with_framework_markers_is_flagged(self):
+        body = '<html><body><div id="__next">Loading</div><script id="__NEXT_DATA__" type="application/json">{}</script></body></html>'
+        fake = {
+            "url": "https://example.org/app",
+            "status": 200,
+            "headers": {"content-type": "text/html"},
+            "body": body.encode(),
+        }
+        with patch.object(webpage_reader, "_request_once", return_value=fake):
+            page = webpage_reader.read_webpage("https://example.org/app")
+        self.assertEqual(page["rendering_status"], "likely_javascript_required")
+        self.assertIn("app_root", page["javascript_signals"])
+        self.assertIn("next_data", page["javascript_signals"])
+
+    def test_normal_static_page_is_not_flagged(self):
+        body = "<html><body><h1>Research</h1><p>" + ("Useful static content. " * 30) + "</p></body></html>"
+        fake = {
+            "url": "https://example.org/article",
+            "status": 200,
+            "headers": {"content-type": "text/html"},
+            "body": body.encode(),
+        }
+        with patch.object(webpage_reader, "_request_once", return_value=fake):
+            page = webpage_reader.read_webpage("https://example.org/article")
+        self.assertEqual(page["rendering_status"], "static_html")
+        self.assertEqual(page["javascript_signals"], [])
+
+
+class PdfReadingTests(unittest.TestCase):
+    def _fake_pypdf(self, reader_type):
+        return patch.dict(sys.modules, {"pypdf": types.SimpleNamespace(PdfReader=reader_type)})
+
+    @patch("webpage_reader._request_once", return_value=pdf_response())
+    def test_extracts_text_and_metadata_with_limits(self, _request):
+        class Page:
+            def extract_text(self):
+                return "Evidence from page one"
+
+        class Reader:
+            is_encrypted = False
+            pages = [Page()]
+            metadata = types.SimpleNamespace(
+                title="Research report", author="A. Researcher",
+                subject="Science", creator="Generator", creation_date=None,
+            )
+
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+        with self._fake_pypdf(Reader):
+            result = webpage_reader.read_pdf("https://example.org/report.pdf")
+        self.assertEqual(result["text"], "Evidence from page one")
+        self.assertEqual(result["page_count"], 1)
+        self.assertEqual(result["metadata"]["title"], "Research report")
+        self.assertFalse(result["truncated"])
+
+    @patch("webpage_reader._request_once", return_value=pdf_response())
+    def test_rejects_encrypted_pdf(self, _request):
+        class Reader:
+            is_encrypted = True
+
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+        with self._fake_pypdf(Reader):
+            with self.assertRaises(WebpageReadError) as caught:
+                webpage_reader.read_pdf("https://example.org/report.pdf")
+        self.assertEqual(caught.exception.code, "encrypted_pdf")
+
+    @patch("webpage_reader._request_once", return_value=pdf_response())
+    def test_rejects_pdf_over_page_limit(self, _request):
+        class Reader:
+            is_encrypted = False
+            pages = [object(), object()]
+
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+        with self._fake_pypdf(Reader):
+            with self.assertRaises(WebpageReadError) as caught:
+                webpage_reader.read_pdf("https://example.org/report.pdf", max_pages=1)
+        self.assertEqual(caught.exception.code, "pdf_too_many_pages")
+
+    @patch("webpage_reader._request_once", return_value=pdf_response(b"%PDF-1.7"))
+    def test_reports_image_only_pdf_without_claiming_ocr(self, _request):
+        class Page:
+            def extract_text(self):
+                return None
+
+        class Reader:
+            is_encrypted = False
+            pages = [Page()]
+            metadata = None
+
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+        with self._fake_pypdf(Reader):
+            with self.assertRaises(WebpageReadError) as caught:
+                webpage_reader.read_pdf("https://example.org/report.pdf")
+        self.assertEqual(caught.exception.code, "pdf_no_extractable_text")
+
+    @patch("webpage_reader._request_once", return_value=pdf_response(b"not a pdf"))
+    def test_rejects_invalid_pdf_signature(self, _request):
+        with self.assertRaises(WebpageReadError) as caught:
+            webpage_reader.read_pdf("https://example.org/report.pdf")
+        self.assertEqual(caught.exception.code, "invalid_pdf")
+
+    @patch("webpage_reader._request_once", return_value=pdf_response())
+    def test_reports_malformed_pdf(self, _request):
+        class Reader:
+            def __init__(self, *_args, **_kwargs):
+                raise ValueError("malformed")
+
+        with self._fake_pypdf(Reader):
+            with self.assertRaises(WebpageReadError) as caught:
+                webpage_reader.read_pdf("https://example.org/report.pdf")
+        self.assertEqual(caught.exception.code, "pdf_parse_error")
+
+    def test_rejects_oversized_pdf_configuration(self):
+        with self.assertRaises(WebpageReadError) as caught:
+            webpage_reader.read_pdf(
+                "https://example.org/report.pdf", max_bytes=6 * 1024 * 1024
+            )
+        self.assertEqual(caught.exception.code, "invalid_limit")
+
+
+if __name__ == "__main__":
+    unittest.main()
