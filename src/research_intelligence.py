@@ -411,6 +411,23 @@ def extract_candidate_claims(
     return claims
 
 
+def _claim_is_lexically_anchored(claim: str, quote: str) -> bool:
+    """Reject obvious claim/quote mismatches; this is not semantic entailment."""
+    stopwords = {
+        "a", "an", "the", "and", "or", "of", "to", "in", "on", "at",
+        "for", "by", "from", "with", "during", "is", "are", "was", "were",
+        "be", "been", "being", "that", "this", "these", "those",
+    }
+    claim_tokens = {token.casefold() for token in _WORD_RE.findall(claim)}
+    quote_tokens = {token.casefold() for token in _WORD_RE.findall(quote)}
+    meaningful = claim_tokens - stopwords
+    if not meaningful or not meaningful.issubset(quote_tokens):
+        return False
+    if not set(_numeric_tokens(claim)).issubset(set(_numeric_tokens(quote))):
+        return False
+    return _polarity(claim) == _polarity(quote)
+
+
 def validate_model_claims(
     proposed_claims: Iterable[dict[str, Any]],
     passages: Iterable[EvidencePassage],
@@ -453,6 +470,9 @@ def validate_model_claims(
             continue
         if _normalise(quote) not in _normalise(passage.text):
             rejected.append({"claim": claim_text, "reason": "quote_not_found_in_evidence"})
+            continue
+        if not _claim_is_lexically_anchored(claim_text, quote):
+            rejected.append({"claim": claim_text, "reason": "claim_not_lexically_anchored_to_quote"})
             continue
         key = _normalise(claim_text)
         if key in seen:
