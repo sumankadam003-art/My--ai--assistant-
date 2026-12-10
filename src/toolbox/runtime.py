@@ -8,16 +8,19 @@ import json
 try:
     from .packages.calculator import calculator
     from .packages.date_today import date_today
+    from .packages.unit_convert import unit_convert
     from ..control_plane.execution import _validate_json_schema
 except ImportError:
     from toolbox.packages.calculator import calculator
     from toolbox.packages.date_today import date_today
+    from toolbox.packages.unit_convert import unit_convert
     from control_plane.execution import _validate_json_schema
 
 
 _TRUSTED_HANDLERS = {
     "utility.calculator": ("calculator:run", calculator.run, "python"),
     "system.date_today": ("date_today:run", date_today.run, "python"),
+    "utility.unit_convert": ("unit_convert:run", unit_convert.run, "python"),
 }
 
 
