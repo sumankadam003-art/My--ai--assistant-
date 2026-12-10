@@ -110,6 +110,35 @@ class WebpageSafetyTests(unittest.TestCase):
         with self.assertRaises(WebpageReadError) as caught:
             webpage_reader.read_webpage("http://example.com:8080/")
         self.assertEqual(caught.exception.code, "blocked_port")
+ 
+    def test_rejects_url_control_characters(self):
+        with self.assertRaises(WebpageReadError) as caught:
+            webpage_reader.read_webpage("https://example.com/\r\nHost:internal")
+        self.assertEqual(caught.exception.code, "invalid_url")
+
+    def test_rejects_oversized_response_using_content_length(self):
+        class FakeResponse:
+            status = 200
+            def getheaders(self):
+                return [("Content-Type", "text/html"), ("Content-Length", "11")]
+            def read(self, amount=None):
+                raise AssertionError("Body should not be read when Content-Length exceeds limit")
+
+        class FakeConnection:
+            def __init__(self, *args, **kwargs):
+                pass
+            def request(self, *args, **kwargs):
+                pass
+            def getresponse(self):
+                return FakeResponse()
+            def close(self):
+                pass
+
+        with patch.object(webpage_reader, "_resolve_public_addresses", return_value=["93.184.216.34"]):
+            with patch.object(webpage_reader.http.client, "HTTPConnection", FakeConnection):
+                with self.assertRaises(WebpageReadError) as caught:
+                    webpage_reader._request_once("http://example.com/", 1, 10)
+        self.assertEqual(caught.exception.code, "page_too_large")
 
     def test_rejects_private_dns_answers(self):
         records = [
