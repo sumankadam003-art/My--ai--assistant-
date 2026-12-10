@@ -9,7 +9,7 @@ Final Phase 3 implementation commit: `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`
 - **Phase 1 — Existing System Audit:** documented as completed. Recheck the branch and baseline at the beginning of each implementation session.
 - **Phase 2 — Architecture Design:** documented as completed against the current master blueprint.
 - **Phase 3 — Source Discovery Engine:** complete and CI-verified. GitHub Actions run #758 passed 378 backend tests, 86 Toolbox tests, mobile checks, and repository hygiene.
-- **Phase 4 — Web Browser and Page Reader:** implementation complete; awaiting final CI verification. Bounded HTML retrieval, controlled same-origin link navigation, bounded public PDF text extraction, and JavaScript-rendering detection are implemented in `src/webpage_reader.py`. PDF extraction uses the pure-Python `pypdf` dependency. OCR, JavaScript execution, and authenticated/paywalled content remain unsupported.
+- **Phase 4 — Web Browser and Page Reader:** complete and CI-verified. GitHub Actions run #766 passed 394 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo checks, and repository secret-file guard. Bounded HTML retrieval, controlled same-origin link navigation, bounded public PDF text extraction, and JavaScript-rendering detection are implemented in `src/webpage_reader.py`. PDF extraction uses the pure-Python `pypdf` dependency. OCR, JavaScript execution, and authenticated/paywalled content remain unsupported.
 - **Phase 5 — Research Intelligence:** pending.
 - **Phase 6 — Research Memory and Reporting:** pending.
 - **Phase 7 — Integration with Neha:** pending.
@@ -95,4 +95,4 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - Added `read_pdf()`: accepts public application/pdf responses only, verifies the PDF signature, follows only bounded validated redirects, and extracts text with pypdf. Limits are 5 MiB per file, 40 pages, and 200,000 output characters. Password-protected PDFs and image-only PDFs are not processed; OCR is not claimed.
 - HTML results now include `rendering_status` and `javascript_signals`. Empty JavaScript application shells return the stable `javascript_required` error code. Detection is heuristic and does not execute scripts.
 - CI installs pypdf and runs `tests.test_webpage_reader_phase4` in addition to the existing webpage-reader and source-discovery tests.
-- Final Phase 4 completion remains conditional on the full GitHub Actions run passing.
+- Final Phase 4 verification: GitHub Actions run #766 passed on commit `9ea721368a79338884da6c671e9c0097f93e004b`: 394 backend tests, 86 Toolbox tests, mobile checks, and repository hygiene all passed.
