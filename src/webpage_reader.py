@@ -525,17 +525,17 @@ def read_pdf(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = 5 * 1
         page_count = len(reader.pages)
         if page_count > max_pages:
             raise WebpageReadError("The PDF exceeded the configured page limit.", "pdf_too_many_pages")
-        chunks, truncated = [], False
+        chunks, page_texts, truncated = [], [], False
         remaining = max_chars
-        for pdf_page in reader.pages:
+        for page_number, pdf_page in enumerate(reader.pages, start=1):
             if remaining <= 0:
                 truncated = True
                 break
-            extracted = pdf_page.extract_text() or ""
-            extracted = extracted.strip()
+            extracted = (pdf_page.extract_text() or "").strip()
             if extracted:
                 piece = extracted[:remaining]
                 chunks.append(piece)
+                page_texts.append({"page": page_number, "text": piece})
                 remaining -= len(piece)
                 if len(piece) < len(extracted):
                     truncated = True
@@ -554,6 +554,7 @@ def read_pdf(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = 5 * 1
             "bytes_read": len(result["body"]),
             "page_count": page_count,
             "text": text,
+            "page_texts": page_texts,
             "truncated": truncated,
             "metadata": {
                 "title": str(metadata.title) if metadata and metadata.title else None,
