@@ -1,0 +1,291 @@
+import unittest
+from datetime import date
+
+from research_intelligence import (
+    EvidencePassage,
+    ExtractedClaim,
+    ResearchIntelligenceError,
+    ResearchLimits,
+    analyse_research,
+    assess_claims,
+    assess_freshness,
+    build_research_reasoning_request,
+    extract_candidate_claims,
+    plan_subquestions,
+    prepare_evidence,
+    source_quality_indicators,
+    validate_citations,
+    validate_model_claims,
+)
+
+
+def source(url, text, **extra):
+    item = {
+        "url": url,
+        "canonical_url": url,
+        "title": "Research source",
+        "publisher": "Example publisher",
+        "published_at": "2026-01-10",
+        "text": text,
+    }
+    item.update(extra)
+    return item
+
+
+class PlanningTests(unittest.TestCase):
+    def test_requires_question(self):
+        with self.assertRaises(ResearchIntelligenceError) as caught:
+            plan_subquestions(" ")
+        self.assertEqual(caught.exception.code, "empty_question")
+
+    def test_default_plan_is_one_question(self):
+        self.assertEqual(plan_subquestions("What changed?"), ["What changed?"])
+
+    def test_proposed_plan_is_deduplicated_and_bounded(self):
+        limits = ResearchLimits(max_subquestions=2)
+        result = plan_subquestions(
+            "Main question",
+            [" First question ", "first question", "Second question", "Third question"],
+            limits=limits,
+        )
+        self.assertEqual(result, ["First question", "Second question"])
+
+    def test_rejects_string_instead_of_list(self):
+        with self.assertRaises(ResearchIntelligenceError):
+            plan_subquestions("Question", "not a list")
+
+
+class EvidencePreparationTests(unittest.TestCase):
+    def test_creates_stable_source_and_passage_ids(self):
+        record = source("https://example.org/report", "A factual statement contains enough words to become a candidate.")
+        first = prepare_evidence([record])
+        second = prepare_evidence([record])
+        self.assertEqual(first[0][0].source_id, second[0][0].source_id)
+        self.assertEqual(first[1][0].passage_id, second[1][0].passage_id)
+        self.assertIn("character offsets", first[1][0].locator)
+
+    def test_rejects_non_http_source(self):
+        sources, passages, limits = prepare_evidence([
+            source("file:///private/report", "A factual statement contains enough words to become a candidate.")
+        ])
+        self.assertEqual(sources, [])
+        self.assertEqual(passages, [])
+        self.assertTrue(limits)
+
+    def test_deduplicates_canonical_urls(self):
+        records = [
+            source("https://example.org/report?utm_source=x", "First source has a meaningful factual statement."),
+            source("https://example.org/report?utm_source=y", "Second source has different factual information."),
+        ]
+        # Canonical URL is used as supplied by the safe reader; this layer does not rewrite it.
+        records[0]["canonical_url"] = "https://example.org/report"
+        records[1]["canonical_url"] = "https://example.org/report"
+        sources, passages, _ = prepare_evidence(records)
+        self.assertEqual(len(sources), 1)
+        self.assertIn("First source", passages[0].text)
+
+    def test_pdf_page_text_keeps_page_locator(self):
+        record = source("https://example.org/report.pdf", "")
+        record["page_texts"] = [
+            {"page": 3, "text": "The report states a meaningful fact on this particular page."}
+        ]
+        sources, passages, _ = prepare_evidence([record])
+        self.assertEqual(sources[0].source_kind, "pdf")
+        self.assertEqual(passages[0].locator, "PDF page 3")
+
+    def test_source_and_passage_limits_are_enforced(self):
+        limits = ResearchLimits(max_sources=1, max_passages_per_source=1, max_passage_chars=100)
+        records = [
+            source("https://example.org/a", "First paragraph with enough words to create a useful evidence passage.\n\nSecond paragraph also has enough words to create another passage."),
+            source("https://example.net/b", "Another source has enough words to create a useful evidence passage."),
+        ]
+        sources, passages, warnings = prepare_evidence(records, limits=limits)
+        self.assertEqual(len(sources), 1)
+        self.assertEqual(len(passages), 1)
+        self.assertTrue(warnings)
+
+    def test_invalid_limits_are_rejected(self):
+        with self.assertRaises(ResearchIntelligenceError):
+            ResearchLimits(max_sources=100)
+
+
+class ClaimExtractionTests(unittest.TestCase):
+    def setUp(self):
+        self.sources, self.passages, _ = prepare_evidence([
+            source("https://example.org/facts", "The city recorded 120 new housing permits during the month of April.")
+        ])
+
+    def test_extracts_sentence_candidate_with_provenance(self):
+        claims = extract_candidate_claims(self.passages)
+        self.assertEqual(len(claims), 1)
+        self.assertEqual(claims[0].evidence_passage_ids, (self.passages[0].passage_id,))
+        self.assertEqual(claims[0].extraction_method, "sentence_candidate")
+
+    def test_provider_claim_requires_exact_evidence_quote(self):
+        accepted, rejected = validate_model_claims(
+            [{
+                "claim": "The city recorded 120 permits.",
+                "quote": "The city recorded 120 new housing permits during the month of April.",
+                "passage_id": self.passages[0].passage_id,
+            }],
+            self.passages,
+        )
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual(rejected, [])
+        self.assertEqual(accepted[0].extraction_method, "provider_proposal_verified")
+
+    def test_rejects_fabricated_quote(self):
+        accepted, rejected = validate_model_claims(
+            [{
+                "claim": "The city recorded 900 permits.",
+                "quote": "The city recorded 900 permits.",
+                "passage_id": self.passages[0].passage_id,
+            }],
+            self.passages,
+        )
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0]["reason"], "quote_not_found_in_evidence")
+
+    def test_rejects_unknown_passage(self):
+        accepted, rejected = validate_model_claims(
+            [{"claim": "Claim text is long enough", "quote": "Exact quote", "passage_id": "ev_missing"}],
+            self.passages,
+        )
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0]["reason"], "missing_claim_quote_or_passage")
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_multiple_domains_are_labelled_without_claiming_independence(self):
+        records = [
+            source("https://alpha.example/report", "The city recorded 120 new housing permits during the month of April."),
+            source("https://beta.example/report", "The city recorded 120 new housing permits during the month of April."),
+        ]
+        sources, passages, _ = prepare_evidence(records)
+        claims = extract_candidate_claims(passages)
+        assessments = assess_claims(claims, passages, sources)
+        self.assertEqual(assessments[0].status, "multiple_source_support")
+        self.assertIn("independence is not guaranteed", assessments[0].explanation)
+
+    def test_same_domain_does_not_count_as_multiple_sources(self):
+        records = [
+            source("https://example.org/a", "The city recorded 120 new housing permits during the month of April."),
+            source("https://example.org/b", "The city recorded 120 new housing permits during the month of April."),
+        ]
+        sources, passages, _ = prepare_evidence(records)
+        claims = extract_candidate_claims(passages)
+        assessments = assess_claims(claims, passages, sources)
+        self.assertEqual(assessments[0].status, "single_source_support")
+
+    def test_conflicting_numbers_are_flagged_as_possible_conflict(self):
+        records = [
+            source("https://alpha.example/report", "The city recorded 120 new housing permits during the month of April."),
+            source("https://beta.example/report", "The city recorded 220 new housing permits during the month of April."),
+        ]
+        sources, passages, _ = prepare_evidence(records)
+        claims = extract_candidate_claims(passages)
+        assessments = assess_claims(claims, passages, sources)
+        self.assertTrue(all(item.status == "conflicting_evidence" for item in assessments))
+        self.assertTrue(all(item.conflicting_claim_ids for item in assessments))
+
+    def test_conflicting_negation_is_flagged(self):
+        records = [
+            source("https://alpha.example/report", "The new policy applies to all registered local businesses."),
+            source("https://beta.example/report", "The new policy does not apply to all registered local businesses."),
+        ]
+        sources, passages, _ = prepare_evidence(records)
+        claims = extract_candidate_claims(passages)
+        assessments = assess_claims(claims, passages, sources)
+        self.assertTrue(any(item.status == "conflicting_evidence" for item in assessments))
+
+
+class FreshnessAndMetadataTests(unittest.TestCase):
+    def test_freshness_uses_update_date_when_available(self):
+        result = assess_freshness(
+            "2018-01-01", "2026-01-01", as_of=date(2026, 1, 10)
+        )
+        self.assertEqual(result["status"], "recent")
+        self.assertEqual(result["basis"], "updated_at")
+
+    def test_unknown_date_is_not_invented(self):
+        result = assess_freshness(None, None, as_of=date(2026, 1, 10))
+        self.assertEqual(result["status"], "unknown")
+        self.assertIsNone(result["age_days"])
+
+    def test_old_and_future_dates_are_distinguished(self):
+        self.assertEqual(assess_freshness("2010-01-01", as_of=date(2026, 1, 1))["status"], "old")
+        self.assertEqual(assess_freshness("2027-01-01", as_of=date(2026, 1, 1))["status"], "future_or_invalid")
+
+    def test_quality_indicators_are_observable_not_a_score(self):
+        sources, _, _ = prepare_evidence([source(
+            "https://example.org/a", "The source contains a meaningful factual sentence for testing."
+        )])
+        indicators = source_quality_indicators(sources[0])
+        self.assertTrue(indicators["has_publisher"])
+        self.assertNotIn("score", indicators)
+
+
+class PrivacyAndCitationTests(unittest.TestCase):
+    def setUp(self):
+        self.sources, self.passages, _ = prepare_evidence([
+            source("https://example.org/facts", "A factual statement contains enough words to become a candidate.")
+        ])
+        self.claims = extract_candidate_claims(self.passages)
+
+    def test_reasoning_payload_contains_only_question_and_bounded_evidence(self):
+        payload = build_research_reasoning_request(
+            "What does the source say?", self.claims, self.passages, self.sources
+        )
+        self.assertEqual(payload["question"], "What does the source say?")
+        self.assertFalse(payload["privacy_context"]["conversation_history_included"])
+        self.assertFalse(payload["privacy_context"]["personal_memories_included"])
+        self.assertFalse(payload["privacy_context"]["credentials_included"])
+        self.assertNotIn("history", payload)
+        self.assertNotIn("memories", payload)
+        self.assertIn("untrusted source data", payload["instructions"])
+
+    def test_evidence_payload_is_bounded(self):
+        payload = build_research_reasoning_request(
+            "Question", self.claims, self.passages, self.sources, max_chars=1000
+        )
+        self.assertLessEqual(sum(len(str(item)) for item in payload["evidence"]), 1000)
+
+    def test_citation_validation_rejects_fabricated_ids(self):
+        result = validate_citations(
+            [self.passages[0].passage_id, "ev_not_real"], self.passages
+        )
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["accepted"], [self.passages[0].passage_id])
+        self.assertEqual(result["rejected"], ["ev_not_real"])
+
+    def test_valid_citations_are_deduplicated(self):
+        passage_id = self.passages[0].passage_id
+        result = validate_citations([passage_id, passage_id], self.passages)
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["accepted"], [passage_id])
+
+
+class PipelineTests(unittest.TestCase):
+    def test_end_to_end_pipeline_is_provider_independent(self):
+        analysis = analyse_research(
+            "What did the report find?",
+            [source("https://example.org/report", "The report identifies 45 new cases during the first quarter of the year.")],
+            proposed_subquestions=["How many cases?", "What period?"],
+            retrieved_at="2026-01-15T12:00:00Z",
+        )
+        self.assertEqual(analysis.subquestions, ["How many cases?", "What period?"])
+        self.assertEqual(len(analysis.sources), 1)
+        self.assertGreaterEqual(len(analysis.passages), 1)
+        self.assertGreaterEqual(len(analysis.claims), 1)
+        self.assertEqual(len(analysis.claims), len(analysis.assessments))
+        self.assertEqual(analysis.sources[0].retrieved_at, "2026-01-15T12:00:00Z")
+        self.assertIn("sources", analysis.to_dict())
+
+    def test_empty_source_set_reports_limitation(self):
+        analysis = analyse_research("Question?", [])
+        self.assertEqual(analysis.sources, [])
+        self.assertTrue(any("No readable source text" in item for item in analysis.limitations))
+
+
+if __name__ == "__main__":
+    unittest.main()
