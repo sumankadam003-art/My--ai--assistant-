@@ -327,7 +327,7 @@ The existing \`src/web_search.py\` Tavily adapter remains a legacy, isolated mod
 
 Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commit `664a84277e1b255cc4e6b1d9c53bf2e8c41c1a4d`: 395 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo checks, and repository secret-file guard.
 
-## Phase 5 — Research Intelligence (implemented; CI verification pending)
+## Phase 5 — Research Intelligence (complete and CI-verified; GitHub Actions run #790 passed on implementation commit `47aa42bb8af95ace28849261bdd6830be0224b29`)
 
 ### Provider-independent evidence model
 - `src/research_intelligence.py` accepts only bounded source records produced by the existing public discovery/page-reader pipeline. It does not perform network requests and does not call an AI provider.
