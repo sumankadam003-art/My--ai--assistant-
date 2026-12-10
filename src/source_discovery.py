@@ -425,7 +425,7 @@ def _text_only(value: str | None, max_length: int = 500) -> str | None:
 
 
 def _tokens(text: str) -> set[str]:
-    return {token.lower() for token in re.findall(r"[A-Za-z0-9]{2,}", text)}
+    return {token.lower() for token in re.findall(r"[^\W_]{2,}", text)}
 
 
 def _relevance(query: str, candidate: SourceCandidate) -> float:
