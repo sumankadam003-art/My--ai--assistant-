@@ -1,0 +1,195 @@
+import unittest
+from unittest.mock import patch
+
+import source_discovery as discovery
+from webpage_reader import WebpageReadError
+
+
+def candidate(url, title=None, snippet=None, method="fixture"):
+    return discovery.SourceCandidate(
+        url=url,
+        canonical_url=url,
+        title=title,
+        snippet=snippet,
+        source_type="webpage",
+        discovery_method=method,
+        discovered_at="2026-12-10T00:00:00+00:00",
+    )
+
+
+class CanonicalizationTests(unittest.TestCase):
+    def test_canonicalization_removes_fragment_tracking_and_default_port(self):
+        value = discovery.canonicalize_url(
+            "HTTPS://Example.COM:443/a//b/?utm_source=news&z=2&fbclid=abc#section"
+        )
+        self.assertEqual(value, "https://example.com/a/b?z=2")
+
+    def test_canonicalization_rejects_unsafe_schemes_and_credentials(self):
+        for url in ("file:///etc/passwd", "javascript:alert(1)", "https://user:pass@example.com/"):
+            with self.subTest(url=url):
+                with self.assertRaises(discovery.DiscoveryError):
+                    discovery.canonicalize_url(url)
+
+    def test_normalization_deduplicates_and_ranks_by_title_overlap(self):
+        values = [
+            candidate("https://example.com/a?utm_source=x", "General news"),
+            candidate("https://example.com/a", "Artificial intelligence research"),
+            candidate("https://example.org/b", "Artificial intelligence systems"),
+        ]
+        ranked = discovery.normalize_candidates(values, "artificial intelligence", 10)
+        self.assertEqual(len(ranked), 2)
+        self.assertEqual(ranked[0].canonical_url, "https://example.com/a")
+        self.assertGreater(ranked[0].relevance_score, 0)
+        self.assertLessEqual(ranked[0].relevance_score, 1)
+
+    def test_normalization_discards_unsafe_candidate_urls(self):
+        ranked = discovery.normalize_candidates(
+            [candidate("javascript:alert(1)", "bad"), candidate("https://good.example/path", "good")]
+        )
+        self.assertEqual([item.title for item in ranked], ["good"])
+
+
+class PublicSearchAdapterTests(unittest.TestCase):
+    @patch("source_discovery._robots_allows", return_value=True)
+    @patch("webpage_reader.read_webpage")
+    def test_public_html_search_unwraps_results_and_uses_link_titles(self, read_page, _robots):
+        read_page.return_value = {
+            "links": [
+                {
+                    "url": "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fresearch",
+                    "text": "Research result",
+                },
+                {"url": "https://duckduckgo.com/about", "text": "About DuckDuckGo"},
+                {"url": "javascript:alert(1)", "text": "Unsafe"},
+            ]
+        }
+        results = discovery.SourceDiscoveryEngine().search_public_web("research", 5)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].url, "https://example.org/research")
+        self.assertEqual(results[0].title, "Research result")
+        self.assertEqual(results[0].discovery_method, "public_html_search")
+        read_page.assert_called_once()
+
+    @patch("source_discovery._robots_allows", side_effect=discovery.DiscoveryError("blocked", "blocked_by_robots"))
+    def test_public_html_search_respects_robots(self, _robots):
+        with self.assertRaises(discovery.DiscoveryError) as caught:
+            discovery.SourceDiscoveryEngine().search_public_web("test")
+        self.assertEqual(caught.exception.code, "blocked_by_robots")
+
+    @patch("source_discovery._robots_allows", return_value=True)
+    @patch("webpage_reader.read_webpage")
+    def test_repository_search_keeps_only_github_owner_repository_paths(self, read_page, _robots):
+        read_page.return_value = {
+            "links": [
+                {"url": "https://github.com/openai/example", "text": "Example repository"},
+                {"url": "https://github.com/topics/python", "text": "Python topic"},
+                {"url": "https://github.com/login", "text": "Sign in"},
+                {"url": "https://example.com/openai/example", "text": "Not GitHub"},
+            ]
+        }
+        results = discovery.SourceDiscoveryEngine().search_open_repositories("example", 5)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].source_type, "open_repository")
+        self.assertEqual(results[0].canonical_url, "https://github.com/openai/example")
+
+    @patch("source_discovery._robots_allows", return_value=True)
+    @patch("webpage_reader.read_webpage", side_effect=WebpageReadError("blocked", "http_error"))
+    def test_search_page_failures_are_reported_without_fabricating_results(self, _read_page, _robots):
+        with self.assertRaises(discovery.DiscoveryError) as caught:
+            discovery.SourceDiscoveryEngine().search_public_web("query")
+        self.assertEqual(caught.exception.code, "search_page_unavailable")
+
+
+class FeedAndSitemapParsingTests(unittest.TestCase):
+    def test_rss_feed_extracts_title_link_description_and_date(self):
+        xml = b"""<?xml version="1.0"?>
+        <rss version="2.0"><channel><title>Example feed</title>
+          <item><title>Research item</title><link>https://example.org/item</link>
+            <description><![CDATA[<p>Useful evidence</p>]]></description>
+            <pubDate>Wed, 10 Dec 2026 10:00:00 GMT</pubDate>
+          </item></channel></rss>"""
+        results = discovery._parse_feed(xml, "https://example.org/feed.xml", "now", 5)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].title, "Research item")
+        self.assertEqual(results[0].snippet, "Useful evidence")
+        self.assertTrue(results[0].published_at.startswith("2026-12-10"))
+        self.assertEqual(results[0].source_type, "rss")
+
+    def test_atom_feed_handles_namespaces_and_relative_links(self):
+        xml = b"""<feed xmlns="http://www.w3.org/2005/Atom">
+          <entry><title>Atom item</title><link href="/entry/1" rel="alternate"/>
+          <summary>Summary text</summary><updated>2026-12-10T09:00:00Z</updated></entry>
+        </feed>"""
+        results = discovery._parse_feed(xml, "https://example.org/feeds/news.xml", "now", 5)
+        self.assertEqual(results[0].url, "https://example.org/entry/1")
+        self.assertEqual(results[0].title, "Atom item")
+        self.assertEqual(results[0].source_type, "atom")
+
+    def test_feed_rejects_dtd_and_entity_declarations(self):
+        xml = b'<!DOCTYPE rss [<!ENTITY x "boom">]><rss><channel/></rss>'
+        with self.assertRaises(discovery.DiscoveryError) as caught:
+            discovery._parse_feed(xml, "https://example.org/feed", "now", 5)
+        self.assertEqual(caught.exception.code, "unsafe_xml")
+
+    def test_sitemap_extracts_urls_and_last_modified_dates(self):
+        xml = b"""<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+          <url><loc>https://example.org/a</loc><lastmod>2026-12-09</lastmod></url>
+          <url><loc>https://example.org/b</loc></url>
+        </urlset>"""
+        entries, nested = discovery._parse_sitemap(xml, "https://example.org/sitemap.xml", "now", 10)
+        self.assertEqual(entries[0], ("https://example.org/a", "2026-12-09"))
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(nested, [])
+
+    def test_sitemap_index_extracts_nested_sitemaps(self):
+        xml = b"""<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+          <sitemap><loc>https://example.org/sitemap-1.xml</loc></sitemap>
+        </sitemapindex>"""
+        entries, nested = discovery._parse_sitemap(xml, "https://example.org/sitemap.xml", "now", 10)
+        self.assertEqual(entries, [])
+        self.assertEqual(nested, ["https://example.org/sitemap-1.xml"])
+
+    def test_sitemap_rejects_entity_declarations(self):
+        xml = b'<!DOCTYPE urlset [<!ENTITY x "boom">]><urlset/>'
+        with self.assertRaises(discovery.DiscoveryError) as caught:
+            discovery._parse_sitemap(xml, "https://example.org/sitemap.xml", "now", 10)
+        self.assertEqual(caught.exception.code, "unsafe_xml")
+
+
+class SafeFetchAndOrchestrationTests(unittest.TestCase):
+    def test_private_dns_answers_are_blocked(self):
+        fake_record = (None, None, None, None, ("127.0.0.1", 0))
+        with patch("source_discovery.socket.getaddrinfo", return_value=[fake_record]):
+            with self.assertRaises(discovery.DiscoveryError) as caught:
+                discovery._resolve_public_addresses("internal.example", 443)
+        self.assertEqual(caught.exception.code, "blocked_address")
+
+    def test_public_url_validation_rejects_nonstandard_ports(self):
+        with self.assertRaises(discovery.DiscoveryError) as caught:
+            discovery._validate_public_url("https://example.org:8443/feed")
+        self.assertEqual(caught.exception.code, "blocked_port")
+
+    @patch.object(discovery.SourceDiscoveryEngine, "search_public_web", side_effect=discovery.DiscoveryError("blocked", "search_page_unavailable"))
+    @patch.object(discovery.SourceDiscoveryEngine, "search_open_repositories", return_value=[candidate("https://github.com/org/repo", "repo")])
+    def test_discover_preserves_partial_results_and_method_errors(self, _repos, _search):
+        report = discovery.SourceDiscoveryEngine().discover("repo", limit=5)
+        self.assertEqual(report.status, "partial")
+        self.assertEqual(len(report.candidates), 1)
+        self.assertEqual(report.errors[0]["code"], "search_page_unavailable")
+        self.assertIn("public_html_search", report.methods_attempted)
+
+    @patch.object(discovery.SourceDiscoveryEngine, "search_public_web", side_effect=discovery.DiscoveryError("blocked", "search_page_unavailable"))
+    @patch.object(discovery.SourceDiscoveryEngine, "search_open_repositories", side_effect=discovery.DiscoveryError("blocked", "repository_search_unavailable"))
+    def test_discover_reports_total_failure_honestly(self, _repos, _search):
+        report = discovery.SourceDiscoveryEngine().discover("nothing", limit=5)
+        self.assertEqual(report.status, "failed")
+        self.assertEqual(report.candidates, [])
+        self.assertEqual(len(report.errors), 2)
+
+    def test_config_rejects_unbounded_limits(self):
+        with self.assertRaises(ValueError):
+            discovery.DiscoveryConfig(max_results=1000)
+
+
+if __name__ == "__main__":
+    unittest.main()
