@@ -48,7 +48,7 @@ The first test run exposed two issues: an incorrect canonical-URL expectation in
 
 ## Phase 3 — Source Discovery Engine
 
-Implementation added; automated verification is pending.
+Implementation and automated verification complete.
 
 ### Scope implemented
 - Added \`src/source_discovery.py\` as a provider-independent discovery layer with no commercial search API dependency.
@@ -82,5 +82,5 @@ Implementation added; automated verification is pending.
 - The best-matching duplicate candidate is retained rather than blindly keeping the first URL occurrence.
 - Final Phase 3 code commit: \`7d5da0c4287ed43006d6172d47a5641dec8d99aa\`.
 - Final Phase 3 test commit: \`81b6ef7f83f5fc6ae4f705f75c1ab8950cabea64\`.
-- The GitHub Actions connector did not report a workflow run for the implementation commits, despite the test module being registered in CI. The existing passing run #743 applies to the earlier baseline only. **No claim is made that the new discovery tests or full regression suite have passed.**
-- Phase 3 status remains **implementation committed; verification pending**. Do not begin Phase 4 until the new tests and regression suite have been run successfully.
+- The first complete backend run exposed one failing Hindi-tokenization test (377 other tests passed). The tokenizer was corrected to retain Unicode combining marks. Final GitHub Actions run **#758** passed on commit `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`: **378 backend regression tests passed**, **86 Toolbox pytest tests passed**, mobile TypeScript/Expo checks passed, and the repository secret-file guard passed.
+- Phase 3 status: **complete and CI-verified**. No PR or merge was created.

@@ -273,7 +273,7 @@ Status: **Tasks 3.1–3.4 complete.** GitHub Actions run #740 passed all jobs, i
 
 ## 10. Phase 3 — Source Discovery Engine
 
-Status: **Implementation committed; automated verification is pending.** The Phase 3 implementation is separate from the historical HTML-reader implementation recorded below. Under the 10 December master blueprint, HTML page reading belongs to Phase 4.
+Status: **Complete and CI-verified.** GitHub Actions run #758 passed the full backend, Toolbox, mobile, and repository-hygiene jobs. The Phase 3 implementation is separate from the historical HTML-reader implementation recorded below. Under the 10 December master blueprint, HTML page reading belongs to Phase 4.
 
 ### Discovery architecture
 - \`src/source_discovery.py\` exposes \`SourceDiscoveryEngine\`, a provider-independent \`SearchAdapter\` protocol, normalized \`SourceCandidate\` records, and a JSON-serializable \`DiscoveryReport\`.
@@ -301,4 +301,4 @@ Canonicalization removes URL fragments and common tracking parameters while pres
 ### Verification
 - Added \`tests/test_source_discovery.py\` for URL normalization, deduplication/ranking, public HTML result extraction, repository filtering, RSS/Atom parsing, sitemap and sitemap-index parsing, XML entity rejection, private DNS rejection, partial-failure reporting, query/limit bounds, multilingual tokenization, and adapter injection.
 - Registered the new test module in \`.github/workflows/neha-ci.yml\`.
-- The GitHub connector did not expose a new Actions run for the implementation commits. Therefore these tests are added but **not yet confirmed passing**. Phase 3 must remain unverified until the test suite and CI are actually run.
+- GitHub Actions run #758 passed: 378 backend regression tests, 86 Toolbox pytest tests, mobile TypeScript/Expo checks, and the repository secret-file guard. The first run exposed a Hindi-tokenization defect; the tokenizer was corrected and the full suite passed on the final implementation commit `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`.
