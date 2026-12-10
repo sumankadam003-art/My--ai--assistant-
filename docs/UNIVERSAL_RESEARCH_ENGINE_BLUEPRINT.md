@@ -325,4 +325,4 @@ The existing \`src/web_search.py\` Tavily adapter remains a legacy, isolated mod
 - JavaScript detection is heuristic: a page may be flagged even if some content is usable, and some JS-dependent sites may not be detected. The status is a limitation signal, not proof of a site's implementation.
 - PDF text extraction is not a sandbox against every adversarial document. The strict byte/page/text limits reduce exposure, but this lightweight reader is not intended for arbitrary untrusted bulk-PDF processing.
 
-Phase 4 implementation is complete in code; its status becomes complete and CI-verified only after the corresponding full GitHub Actions run succeeds.
+Phase 4 is **complete and CI-verified**. GitHub Actions run #766 passed on commit `9ea721368a79338884da6c671e9c0097f93e004b`: 394 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo checks, and repository secret-file guard.
