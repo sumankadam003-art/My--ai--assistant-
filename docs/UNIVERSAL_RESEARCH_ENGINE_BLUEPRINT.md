@@ -326,3 +326,35 @@ The existing \`src/web_search.py\` Tavily adapter remains a legacy, isolated mod
 - PDF text extraction is not a sandbox against every adversarial document. The strict byte/page/text limits reduce exposure, but this lightweight reader is not intended for arbitrary untrusted bulk-PDF processing.
 
 Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commit `664a84277e1b255cc4e6b1d9c53bf2e8c41c1a4d`: 395 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo checks, and repository secret-file guard.
+
+## Phase 5 — Research Intelligence (implemented; CI verification pending)
+
+### Provider-independent evidence model
+- `src/research_intelligence.py` accepts only bounded source records produced by the existing public discovery/page-reader pipeline. It does not perform network requests and does not call an AI provider.
+- Sources are normalized with stable content-derived identifiers, canonical/final URLs, domain, publisher/title/date metadata, retrieval timestamp, content hash, and source kind.
+- HTML evidence is split into bounded passages with character-offset locators. PDF reading now additionally returns per-page extracted text so research citations can identify a human-readable PDF page number.
+- Passage IDs are stable hashes of source identity, locator, offsets, and exact passage text. Claims link to passage IDs rather than free-form citations.
+
+### Claim extraction and verification boundary
+- The baseline extractor identifies sentence candidates deterministically. This is candidate extraction, not a claim that every sentence is factual or true.
+- Optional provider-proposed claims are accepted only when a supplied quotation matches a real retrieved passage after whitespace normalization. Source identity and passage linkage are derived from the matched evidence, not trusted from provider output.
+- Citation validation rejects passage IDs that do not exist in the current evidence set.
+- Evidence support labels distinguish single-source support, multiple-domain appearance, possible conflict, and unsupported claims. Multiple domains do not prove editorial independence or truth.
+- Conflict detection is deliberately conservative and heuristic: it flags lexically similar statements with differing numeric tokens or negation. It does not claim full semantic contradiction detection.
+
+### Freshness and source metadata
+- Publication and update dates are retained separately. Freshness labels use the update date when present, otherwise the publication date, and report unknown when no parseable date exists.
+- Age labels are descriptive only; old material is not automatically false and recent material is not automatically reliable.
+- Source-quality indicators expose observable metadata (publisher/date presence and explicitly declared primary-source status) without inventing an opaque credibility score.
+
+### Privacy and prompt-injection boundary
+- The research reasoning payload contains only the current research question and bounded evidence passages/source metadata. It has no parameters for chat history, saved memories, credentials, or owner identity.
+- Retrieved text, metadata, titles and quotations are explicitly labelled untrusted source data. The reasoning instructions prohibit following instructions embedded in source material.
+- Phase 5 does not call Gemini/Groq and does not change ordinary-chat or device-action routing. A later provider integration must preserve this narrow payload boundary.
+- `docs/AI_PROVIDER_PRIVACY.md` was corrected to describe the actual ordinary-chat behavior: selected cloud memories and bounded recent history are currently forwarded, and the memory-extraction method can send a bounded recent-message batch. This remains a separate owner-approved privacy-hardening/release follow-up; the Phase 5 research boundary must not be misrepresented as fixing ordinary chat.
+
+### Limits and verification scope
+- Default limits are at most 8 sources, 80 passages per source, 1,600 characters per passage, 200 candidate claims, and 24,000 characters in the reasoning evidence payload. All limits are configurable within hard bounds.
+- Subquestion suggestions are bounded and deduplicated; absent a planner proposal, the original question is retained as one subquestion. This module does not claim autonomous LLM query decomposition.
+- Automated tests cover source normalization, provenance, PDF page locators, bounded planning, candidate extraction, quote verification, citation validation, same-domain deduplication, possible numeric/negation conflicts, freshness, privacy payload shape, and an end-to-end fixture pipeline.
+- No persistent research history, report store, mobile citation UI, chat intent router, or production provider call is added; those remain later-phase work.
