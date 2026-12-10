@@ -194,6 +194,22 @@ class SafeFetchAndOrchestrationTests(unittest.TestCase):
         self.assertEqual(report.candidates, [])
         self.assertEqual(len(report.errors), 2)
 
+    def test_search_adapter_interface_is_injectable(self):
+        class FixtureAdapter:
+            name = "fixture_public_search"
+
+            def search(self, query, limit):
+                return [candidate("https://example.org/result", "Fixture result", method="fixture")]
+
+        engine = discovery.SourceDiscoveryEngine(search_adapters=[FixtureAdapter()])
+        report = engine.discover("fixture", include_open_repositories=False, limit=5)
+        self.assertEqual(report.methods_attempted, ["fixture_public_search"])
+        self.assertEqual(report.candidates[0].title, "Fixture result")
+
+    def test_invalid_search_adapter_is_rejected(self):
+        with self.assertRaises(TypeError):
+            discovery.SourceDiscoveryEngine(search_adapters=[object()])
+
     def test_config_rejects_unbounded_limits(self):
         with self.assertRaises(ValueError):
             discovery.DiscoveryConfig(max_results=1000)
