@@ -197,3 +197,13 @@ Implementation added on branch work/universal-research-engine-foundation.
 - The SQL migration has not been applied to Supabase. The database table must be created by applying the migration before cloud persistence can work.
 - Phase 6 is awaiting CI verification; no PR or merge is created.
 - Phase 7 remains responsible for authenticated API endpoints, research routing and mobile source/report presentation.
+
+### Final Phase 6 CI verification
+- GitHub Actions run #797: success.
+- Commit: 85ab6182c1782c62bb82d5c65485a29c4e117242.
+- Backend syntax and regression tests: 445 passed.
+- Toolbox pytest coverage: 86 passed.
+- Mobile TypeScript/Expo/Android validation: passed.
+- Repository secret-file guard: passed.
+- The final report-safety tests verify that unsafe URL schemes are not emitted as clickable links and untrusted Markdown text is escaped.
+- Phase 6 implementation is CI-verified. The live Supabase migration has not been applied, and Phase 7 API/chat/mobile integration remains pending.

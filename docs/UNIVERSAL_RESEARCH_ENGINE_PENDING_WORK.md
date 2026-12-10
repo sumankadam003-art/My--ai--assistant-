@@ -11,7 +11,7 @@ Final Phase 3 implementation commit: `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`
 - **Phase 3 — Source Discovery Engine:** complete and CI-verified. GitHub Actions run #758 passed 378 backend tests, 86 Toolbox tests, mobile checks, and repository hygiene.
 - **Phase 4 — Web Browser and Page Reader:** complete and CI-verified. GitHub Actions run #770 passed 395 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo checks, and repository secret-file guard. Bounded HTML retrieval, controlled same-origin link navigation, bounded public PDF text extraction, and JavaScript-rendering detection are implemented in `src/webpage_reader.py`. PDF extraction uses the pure-Python `pypdf` dependency. OCR, JavaScript execution, and authenticated/paywalled content remain unsupported.
 - **Phase 5 — Research Intelligence:** complete and CI-verified. GitHub Actions run #790 passed on implementation commit `47aa42bb8af95ace28849261bdd6830be0224b29`; backend syntax/regression tests, Toolbox pytest, mobile TypeScript/Expo checks, and repository secret-file guard passed. Provider-independent evidence preparation, claim provenance, quotation/claim anchoring, relevance/freshness indicators, conservative conflict detection, and research-only privacy payload are implemented.
-- **Phase 6 — Research Memory and Reporting:** implementation committed; CI verification and Supabase migration application pending.
+- **Phase 6 — Research Memory and Reporting:** implementation committed and CI-verified. GitHub Actions run #797 passed 445 backend tests, 86 Toolbox tests, mobile checks, and repository hygiene. Applying the SQL migration to the live Supabase project remains pending.
 - **Phase 7 — Integration with Neha:** pending.
 - **Phase 8 — Security, Testing and Reliability:** ongoing cross-phase requirements; full release verification pending.
 
@@ -65,7 +65,7 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - [x] Include unresolved questions, source metadata, support labels, and research limitations in reports.
 - [x] Add mocked storage/report tests and register them in backend CI.
 - [ ] Apply the SQL migration to the owner's Supabase project and verify the table/policies in the live project.
-- [ ] Pass full GitHub Actions backend, Toolbox, mobile, and repository-hygiene CI for the Phase 6 commit.
+- [x] Pass full GitHub Actions backend (445 tests), Toolbox (86 tests), mobile, and repository-hygiene CI in run #797 on commit 85ab6182c1782c62bb82d5c65485a29c4e117242.
 
 
 ## Phase 7 — Integration with Neha
@@ -108,3 +108,9 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - HTML results now include `rendering_status` and `javascript_signals`. Empty JavaScript application shells return the stable `javascript_required` error code. Detection is heuristic and does not execute scripts.
 - Install the runtime PDF dependency in Termux with `python -m pip install pypdf`. CI installs pypdf and runs `tests.test_webpage_reader_phase4` in addition to the existing webpage-reader and source-discovery tests.
 - Final Phase 4 verification: GitHub Actions run #770 passed on commit `664a84277e1b255cc4e6b1d9c53bf2e8c41c1a4d`: 395 backend tests, 86 Toolbox tests, mobile checks, and repository hygiene all passed.
+
+### Phase 6 final verification
+- GitHub Actions run #797 passed on commit 85ab6182c1782c62bb82d5c65485a29c4e117242.
+- Backend syntax/regression: 445 tests passed; Toolbox pytest: 86 passed.
+- Mobile TypeScript/Expo/Android validation and repository secret-file guard passed.
+- Supabase migration application remains an owner-side deployment step and is not claimed complete.

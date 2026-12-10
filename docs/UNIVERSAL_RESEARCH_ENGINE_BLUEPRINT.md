@@ -385,3 +385,11 @@ Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commi
 - Research records are separate from personal memory and ordinary chat history. No chat transcript, saved personal memory, owner credential, or provider key is part of the stored payload contract.
 - Phase 6 adds storage/reporting functions but does not add chat/API endpoints, automatic research routing, mobile citation UI, or provider calls. Those remain Phase 7.
 - Tests use mocked HTTP responses; no live Supabase writes or destructive data operations were performed.
+
+### Final Phase 6 verification
+- GitHub Actions run #797 passed on commit 85ab6182c1782c62bb82d5c65485a29c4e117242.
+- Backend syntax/regression suite: 445 tests passed, including the research storage/reporting tests.
+- Toolbox pytest: 86 tests passed.
+- Mobile TypeScript/Expo/Android validation passed.
+- Repository secret-file guard passed.
+- The SQL migration remains unapplied to the live Supabase project; cloud persistence is not deploy-ready until the owner applies it.
