@@ -24,6 +24,10 @@ class CanonicalizationTests(unittest.TestCase):
         )
         self.assertEqual(value, "https://example.com/a/b?z=2")
 
+    def test_canonicalization_preserves_query_parameter_order(self):
+        value = discovery.canonicalize_url("https://example.org/path?b=2&a=1")
+        self.assertEqual(value, "https://example.org/path?b=2&a=1")
+
     def test_canonicalization_rejects_unsafe_schemes_and_credentials(self):
         for url in ("file:///etc/passwd", "javascript:alert(1)", "https://user:pass@example.com/"):
             with self.subTest(url=url):
@@ -189,6 +193,14 @@ class SafeFetchAndOrchestrationTests(unittest.TestCase):
     def test_config_rejects_unbounded_limits(self):
         with self.assertRaises(ValueError):
             discovery.DiscoveryConfig(max_results=1000)
+
+    def test_search_query_and_result_limits_are_bounded(self):
+        engine = discovery.SourceDiscoveryEngine()
+        with self.assertRaises(discovery.DiscoveryError) as caught:
+            engine.search_public_web("x" * 513)
+        self.assertEqual(caught.exception.code, "query_too_long")
+        with self.assertRaises(ValueError):
+            engine.search_public_web("valid", 1000)
 
 
 if __name__ == "__main__":
