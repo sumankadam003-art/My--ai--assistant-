@@ -238,6 +238,8 @@ class PdfReadingTests(unittest.TestCase):
         result = webpage_reader.read_pdf("https://example.org/report.pdf")
         self.assertIn("Real PDF extraction works", result["text"])
         self.assertEqual(result["page_count"], 1)
+        self.assertEqual(result["page_texts"][0]["page"], 1)
+        self.assertIn("Real PDF extraction works", result["page_texts"][0]["text"])
 
     def test_rejects_oversized_pdf_configuration(self):
         with self.assertRaises(WebpageReadError) as caught:
