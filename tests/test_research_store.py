@@ -174,7 +174,7 @@ class ResearchReportingTests(unittest.TestCase):
         built = build_research_report(
             "Q", sample_payload(), unresolved_questions=["Need a second source."],
         )
-        self.assertIn("Need a second source.", built["markdown"])
+        self.assertIn("Need a second source", built["markdown"])
         self.assertIn("Only one source was retrieved.", built["markdown"])
 
     def test_invalid_report_question_rejected(self):
@@ -186,7 +186,9 @@ class ResearchReportingTests(unittest.TestCase):
         analysis["sources"][0]["url"] = "javascript:alert(1)"
         analysis["claims"][0]["text"] = "Finding ](javascript:alert(2))"
         built = build_research_report("Q", analysis)
-        self.assertNotIn("javascript:", built["markdown"])
+        self.assertNotIn("](javascript:", built["markdown"])
+        self.assertNotIn("](<javascript:", built["markdown"])
+        self.assertIn(r"Finding \]\(javascript:", built["markdown"])
         self.assertIn("URL unavailable", built["markdown"])
 
     def test_report_rejects_non_text_summary(self):

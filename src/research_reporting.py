@@ -169,7 +169,7 @@ def build_research_report(
     lines = [
         "# Research report",
         "",
-        f"**Question:** {question.strip()}",
+        f"**Question:** {_md_escape(question.strip())}",
         f"**Generated:** {timestamp}",
         "",
         "## Summary",
