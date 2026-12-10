@@ -314,7 +314,7 @@ The existing \`src/web_search.py\` Tavily adapter remains a legacy, isolated mod
 ### Implemented capabilities
 - The existing bounded HTTP/HTTPS HTML reader extracts readable text, title, metadata, headings, links, canonical URL, and available publication/update dates.
 - Controlled navigation is provided by `read_linked_pages(page, selected_urls=None, ...)`. A caller can select only links already extracted from the source page. Navigation is bounded to five destinations, defaults to same-origin only, deduplicates destinations, and returns completed/partial/failed status with per-link errors. Every selected URL and redirect is revalidated through the existing public-address-pinned reader.
-- Public PDF text extraction is provided by `read_pdf(url, ...)`. It requires the pure-Python `pypdf` package, accepts application/pdf only, verifies the PDF signature, and applies a 5 MiB response limit, 40-page limit, and 200,000-character output limit. Encrypted documents are rejected. Image-only PDFs are identified as having no extractable text; OCR is not performed.
+- Public PDF text extraction is provided by `read_pdf(url, ...)`. It requires the pure-Python `pypdf` package (install on Termux with `python -m pip install pypdf`), accepts application/pdf only, verifies the PDF signature, and applies a 5 MiB response limit, 40-page limit, and 200,000-character output limit. Encrypted documents are rejected. Image-only PDFs are identified as having no extractable text; OCR is not performed.
 - HTML results expose `rendering_status` and `javascript_signals`. Likely JavaScript-dependent pages are identified heuristically from common application-shell markers. A JavaScript-only empty page returns `javascript_required`. No JavaScript is executed.
 - CI installs pypdf and runs dedicated tests for PDF handling, JavaScript detection, and navigation boundaries.
 
@@ -325,4 +325,4 @@ The existing \`src/web_search.py\` Tavily adapter remains a legacy, isolated mod
 - JavaScript detection is heuristic: a page may be flagged even if some content is usable, and some JS-dependent sites may not be detected. The status is a limitation signal, not proof of a site's implementation.
 - PDF text extraction is not a sandbox against every adversarial document. The strict byte/page/text limits reduce exposure, but this lightweight reader is not intended for arbitrary untrusted bulk-PDF processing.
 
-Phase 4 is **complete and CI-verified**. GitHub Actions run #766 passed on commit `9ea721368a79338884da6c671e9c0097f93e004b`: 394 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo checks, and repository secret-file guard.
+Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commit `664a84277e1b255cc4e6b1d9c53bf2e8c41c1a4d`: 395 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo checks, and repository secret-file guard.
