@@ -203,5 +203,51 @@ class SafeFetchAndOrchestrationTests(unittest.TestCase):
             engine.search_public_web("valid", 1000)
 
 
+
+    @patch("source_discovery._robots_allows", return_value=True)
+    @patch("source_discovery._fetch_public_resource")
+    def test_discover_feed_fetches_and_normalizes_public_feed(self, fetch_resource, _robots):
+        xml = b"<rss><channel><item><title>Climate research</title><link>https://example.org/climate</link></item></channel></rss>"
+        fetch_resource.return_value = {
+            "url": "https://example.org/feed.xml",
+            "status": 200,
+            "headers": {"content-type": "application/rss+xml"},
+            "body": xml,
+        }
+        results = discovery.SourceDiscoveryEngine().discover_feed("https://example.org/feed.xml", 5)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].title, "Climate research")
+        self.assertEqual(results[0].discovery_method, "feed")
+        fetch_resource.assert_called_once()
+
+    @patch("source_discovery._robots_allows", return_value=True)
+    @patch("source_discovery._fetch_public_resource")
+    def test_discover_sitemap_fetches_pages_and_keeps_lastmod_separate(self, fetch_resource, _robots):
+        xml = b'<urlset><url><loc>https://example.org/page</loc><lastmod>2026-12-09</lastmod></url></urlset>'
+        fetch_resource.return_value = {
+            "url": "https://example.org/sitemap.xml",
+            "status": 200,
+            "headers": {"content-type": "application/xml"},
+            "body": xml,
+        }
+        results = discovery.SourceDiscoveryEngine().discover_sitemap("https://example.org/sitemap.xml", 5)
+        self.assertEqual(len(results), 1)
+        self.assertIsNone(results[0].published_at)
+        self.assertEqual(results[0].last_modified_at, "2026-12-09")
+        self.assertEqual(results[0].discovery_method, "sitemap")
+
+    @patch("source_discovery._robots_allows", return_value=True)
+    @patch("source_discovery._fetch_public_resource")
+    def test_sitemap_index_is_followed_within_depth_limit(self, fetch_resource, _robots):
+        index = b'<sitemapindex><sitemap><loc>https://example.org/child.xml</loc></sitemap></sitemapindex>'
+        child = b'<urlset><url><loc>https://example.org/page</loc></url></urlset>'
+        fetch_resource.side_effect = [
+            {"url": "https://example.org/index.xml", "status": 200, "headers": {}, "body": index},
+            {"url": "https://example.org/child.xml", "status": 200, "headers": {}, "body": child},
+        ]
+        results = discovery.SourceDiscoveryEngine().discover_sitemap("https://example.org/index.xml", 5)
+        self.assertEqual([item.url for item in results], ["https://example.org/page"])
+        self.assertEqual(fetch_resource.call_count, 2)
+
 if __name__ == "__main__":
     unittest.main()
