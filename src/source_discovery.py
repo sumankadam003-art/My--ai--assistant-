@@ -444,7 +444,22 @@ def _text_only(value: str | None, max_length: int = 500) -> str | None:
 
 
 def _tokens(text: str) -> set[str]:
-    return {token.lower() for token in re.findall(r"[^\W_]{2,}", text)}
+    """Tokenize Unicode letters/numbers while retaining combining marks."""
+    import unicodedata
+
+    tokens = set()
+    current = []
+    for character in text:
+        category = unicodedata.category(character)
+        if category[0] in {"L", "N"} or (category[0] == "M" and current):
+            current.append(character)
+        else:
+            if len(current) > 1:
+                tokens.add("".join(current).casefold())
+            current = []
+    if len(current) > 1:
+        tokens.add("".join(current).casefold())
+    return tokens
 
 
 def _relevance(query: str, candidate: SourceCandidate) -> float:
