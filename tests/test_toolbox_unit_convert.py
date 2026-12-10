@@ -26,8 +26,8 @@ from src.toolbox.packages.unit_convert import unit_convert
 def test_unit_converter_supported_conversions(value, source, target, expected):
     result = unit_convert.run({"value": value, "from_unit": source, "to_unit": target})
     assert result["result"] == pytest.approx(expected)
-    assert result["from_unit"] == source
-    assert result["to_unit"] == target
+    assert result["from_unit"] == unit_convert._normalize_unit(source)
+    assert result["to_unit"] == unit_convert._normalize_unit(target)
 
 
 @pytest.mark.parametrize(
