@@ -142,6 +142,18 @@ class ClaimExtractionTests(unittest.TestCase):
         self.assertEqual(rejected, [])
         self.assertEqual(accepted[0].extraction_method, "provider_proposal_verified")
 
+    def test_rejects_claim_that_does_not_match_a_real_quote(self):
+        accepted, rejected = validate_model_claims(
+            [{
+                "claim": "The city recorded 900 permits.",
+                "quote": "The city recorded 120 new housing permits during the month of April.",
+                "passage_id": self.passages[0].passage_id,
+            }],
+            self.passages,
+        )
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0]["reason"], "claim_not_lexically_anchored_to_quote")
+
     def test_rejects_fabricated_quote(self):
         accepted, rejected = validate_model_claims(
             [{
