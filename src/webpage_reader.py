@@ -144,8 +144,11 @@ class _PageParser(HTMLParser):
 def _validate_url(url: str):
     if not isinstance(url, str) or not url.strip():
         raise WebpageReadError("A non-empty URL is required.", "invalid_url")
+    raw_url = url.strip()
+    if any(ord(char) <= 0x20 or ord(char) == 0x7f for char in raw_url):
+        raise WebpageReadError("The URL contains whitespace or control characters.", "invalid_url")
     try:
-        parts = urlsplit(url.strip())
+        parts = urlsplit(raw_url)
         scheme = parts.scheme.lower()
         if scheme not in _ALLOWED_SCHEMES:
             raise WebpageReadError("Only HTTP and HTTPS URLs are supported.", "unsupported_scheme")
@@ -214,7 +217,11 @@ def _request_once(url: str, timeout: int, max_bytes: int):
                 connection = _PinnedHTTPSConnection(host, address, timeout, ssl.create_default_context())
             else:
                 connection = http.client.HTTPConnection(address, port=port, timeout=timeout)
-            host_header = host if port in (80, 443) else f"{host}:{port}"
+            try:
+                host_ip = ipaddress.ip_address(host)
+                host_header = f"[{host}]" if host_ip.version == 6 else host
+            except ValueError:
+                host_header = host
             connection.request(
                 "GET", target,
                 headers={
