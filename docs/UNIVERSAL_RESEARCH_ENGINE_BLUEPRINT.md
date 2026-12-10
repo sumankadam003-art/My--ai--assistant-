@@ -302,3 +302,8 @@ Canonicalization removes URL fragments and common tracking parameters while pres
 - Added \`tests/test_source_discovery.py\` for URL normalization, deduplication/ranking, public HTML result extraction, repository filtering, RSS/Atom parsing, sitemap and sitemap-index parsing, XML entity rejection, private DNS rejection, partial-failure reporting, query/limit bounds, multilingual tokenization, and adapter injection.
 - Registered the new test module in \`.github/workflows/neha-ci.yml\`.
 - GitHub Actions run #758 passed: 378 backend regression tests, 86 Toolbox pytest tests, mobile TypeScript/Expo checks, and the repository secret-file guard. The first run exposed a Hindi-tokenization defect; the tokenizer was corrected and the full suite passed on the final implementation commit `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`.
+
+
+### Explicit scope boundary for this milestone
+Phase 3 discovers and ranks candidate URLs; it does **not** yet maintain a persistent, web-scale local search index or perform recursive whole-web crawling. The public HTML search adapters are best-effort and can be unavailable due to site policy or anti-automation controls. RSS/Atom and sitemap discovery provide independent alternatives. CI validates the parsers, normalization, policy handling, and adapter behavior with controlled fixtures; it does not prove that every public source is reachable live.
+The existing \`src/web_search.py\` Tavily adapter remains a legacy, isolated module. The new \`src/source_discovery.py\` does not import or call it and does not require any search API. Removing the legacy adapter is not part of this phase because that could affect existing functionality.

@@ -82,3 +82,9 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - Keep discovery read-only and separate from device-action execution.
 - Do not claim full internet coverage or bypass paywalls, logins, CAPTCHAs, robots restrictions, or other access controls.
 - Do not mark a phase complete until its acceptance criteria and tests are verified.
+
+
+## Known Phase 3 scope boundary
+- The discovery engine returns candidate URLs; it does not yet maintain a persistent, web-scale local index or recursively crawl the entire internet.
+- CI used deterministic fixtures; live public-source availability was not tested. Public HTML adapters may be blocked or change format.
+- \`src/web_search.py\` remains a legacy Tavily adapter, isolated from the new engine. The new discovery engine does not call it. Deprecation/removal requires a separate compatibility audit.

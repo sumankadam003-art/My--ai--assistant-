@@ -84,3 +84,9 @@ Implementation and automated verification complete.
 - Final Phase 3 test commit: \`81b6ef7f83f5fc6ae4f705f75c1ab8950cabea64\`.
 - The first complete backend run exposed one failing Hindi-tokenization test (377 other tests passed). The tokenizer was corrected to retain Unicode combining marks. Final GitHub Actions run **#758** passed on commit `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`: **378 backend regression tests passed**, **86 Toolbox pytest tests passed**, mobile TypeScript/Expo checks passed, and the repository secret-file guard passed.
 - Phase 3 status: **complete and CI-verified**. No PR or merge was created.
+
+
+### Known scope boundary
+- Phase 3 produces normalized candidate URLs; it does not yet build a persistent web-wide crawl index or recursively crawl the internet.
+- Automated tests use controlled fixtures. Live availability of DuckDuckGo/GitHub HTML pages and the curated feeds was not asserted because these sources can restrict automated access and availability changes.
+- The legacy Tavily adapter in \`src/web_search.py\` remains isolated and unused by the new source discovery module. No paid/search API is required by Phase 3. Its removal is deferred to avoid breaking any existing caller before a separate compatibility audit.
