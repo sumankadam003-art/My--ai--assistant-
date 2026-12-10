@@ -21,6 +21,37 @@ _MASS_TO_GRAMS = {
 }
 _TEMPERATURE_UNITS = {"c", "f", "k"}
 
+# Accept common full names, plurals, and US/UK spellings while keeping
+# canonical abbreviations in the handler output.
+_UNIT_ALIASES = {
+    "millimeter": "mm", "millimeters": "mm",
+    "millimetre": "mm", "millimetres": "mm",
+    "centimeter": "cm", "centimeters": "cm",
+    "centimetre": "cm", "centimetres": "cm",
+    "meter": "m", "meters": "m", "metre": "m", "metres": "m",
+    "kilometer": "km", "kilometers": "km",
+    "kilometre": "km", "kilometres": "km",
+    "inch": "in", "inches": "in",
+    "foot": "ft", "feet": "ft",
+    "yard": "yd", "yards": "yd",
+    "mile": "mi", "miles": "mi",
+    "milligram": "mg", "milligrams": "mg",
+    "gram": "g", "grams": "g",
+    "kilogram": "kg", "kilograms": "kg",
+    "ounce": "oz", "ounces": "oz",
+    "pound": "lb", "pounds": "lb",
+    "celsius": "c", "degree celsius": "c", "degrees celsius": "c",
+    "centigrade": "c",
+    "fahrenheit": "f", "degree fahrenheit": "f", "degrees fahrenheit": "f",
+    "kelvin": "k", "kelvins": "k",
+    "°c": "c", "°f": "f", "°k": "k",
+}
+
+
+def _normalize_unit(unit):
+    normalized = " ".join(unit.strip().lower().split())
+    return _UNIT_ALIASES.get(normalized, normalized)
+
 
 def _convert_temperature(value, source, target):
     if source == "c":
@@ -51,7 +82,7 @@ def run(arguments):
         raise ValueError("Value must be a finite number.")
     if not isinstance(source, str) or not isinstance(target, str):
         raise ValueError("Source and target units must be strings.")
-    source, target = source.strip().lower(), target.strip().lower()
+    source, target = _normalize_unit(source), _normalize_unit(target)
     if not source or not target:
         raise ValueError("Source and target units are required.")
 
