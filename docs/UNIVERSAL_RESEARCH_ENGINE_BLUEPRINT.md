@@ -307,3 +307,22 @@ Canonicalization removes URL fragments and common tracking parameters while pres
 ### Explicit scope boundary for this milestone
 Phase 3 discovers and ranks candidate URLs; it does **not** yet maintain a persistent, web-scale local search index or perform recursive whole-web crawling. The public HTML search adapters are best-effort and can be unavailable due to site policy or anti-automation controls. RSS/Atom and sitemap discovery provide independent alternatives. CI validates the parsers, normalization, policy handling, and adapter behavior with controlled fixtures; it does not prove that every public source is reachable live.
 The existing \`src/web_search.py\` Tavily adapter remains a legacy, isolated module. The new \`src/source_discovery.py\` does not import or call it and does not require any search API. Removing the legacy adapter is not part of this phase because that could affect existing functionality.
+
+
+## Phase 4 — Web Browser and Page Reader
+
+### Implemented capabilities
+- The existing bounded HTTP/HTTPS HTML reader extracts readable text, title, metadata, headings, links, canonical URL, and available publication/update dates.
+- Controlled navigation is provided by `read_linked_pages(page, selected_urls=None, ...)`. A caller can select only links already extracted from the source page. Navigation is bounded to five destinations, defaults to same-origin only, deduplicates destinations, and returns completed/partial/failed status with per-link errors. Every selected URL and redirect is revalidated through the existing public-address-pinned reader.
+- Public PDF text extraction is provided by `read_pdf(url, ...)`. It requires the pure-Python `pypdf` package, accepts application/pdf only, verifies the PDF signature, and applies a 5 MiB response limit, 40-page limit, and 200,000-character output limit. Encrypted documents are rejected. Image-only PDFs are identified as having no extractable text; OCR is not performed.
+- HTML results expose `rendering_status` and `javascript_signals`. Likely JavaScript-dependent pages are identified heuristically from common application-shell markers. A JavaScript-only empty page returns `javascript_required`. No JavaScript is executed.
+- CI installs pypdf and runs dedicated tests for PDF handling, JavaScript detection, and navigation boundaries.
+
+### Security and limitations
+- Each navigation target and redirect remains subject to HTTP(S)-only URL validation, standard-port restrictions, public DNS validation/pinning, TLS verification, response-size limits, and timeout limits.
+- Cross-origin navigation is disabled by default. Callers must explicitly opt in to cross-origin navigation; even then, public-address and redirect checks still apply.
+- The reader does not execute JavaScript, perform OCR, handle PDF passwords, log in, bypass paywalls/CAPTCHAs, or access private/local network destinations.
+- JavaScript detection is heuristic: a page may be flagged even if some content is usable, and some JS-dependent sites may not be detected. The status is a limitation signal, not proof of a site's implementation.
+- PDF text extraction is not a sandbox against every adversarial document. The strict byte/page/text limits reduce exposure, but this lightweight reader is not intended for arbitrary untrusted bulk-PDF processing.
+
+Phase 4 implementation is complete in code; its status becomes complete and CI-verified only after the corresponding full GitHub Actions run succeeds.
