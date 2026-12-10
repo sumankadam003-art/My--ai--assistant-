@@ -249,7 +249,7 @@ No application code was changed as part of this design document.
 
 ## 9. Section 3 — Webpage Reading (implemented)
 
-Status: Tasks 3.1–3.4 implemented in the isolated reader module; CI verification is tracked by the Section 3 development journal.
+Status: **Tasks 3.1–3.4 complete.** GitHub Actions run #740 passed all jobs, including 351 backend tests and the mobile/repository checks.
 
 ### Implementation
 - `src/webpage_reader.py` provides `read_webpage(url, ...)`, returning normalized page data: requested/final/canonical URLs, HTTP status, content type, title, description, author, publisher, publication/update dates, headings, links, readable text, byte count, and redirect count.
