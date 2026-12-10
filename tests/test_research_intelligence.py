@@ -8,6 +8,7 @@ from research_intelligence import (
     ResearchLimits,
     analyse_research,
     assess_claims,
+    assess_source_relevance,
     assess_freshness,
     build_research_reasoning_request,
     extract_candidate_claims,
@@ -120,6 +121,13 @@ class ClaimExtractionTests(unittest.TestCase):
         self.assertEqual(len(claims), 1)
         self.assertEqual(claims[0].evidence_passage_ids, (self.passages[0].passage_id,))
         self.assertEqual(claims[0].extraction_method, "sentence_candidate")
+
+    def test_qualified_claims_are_not_silently_labelled_as_plain_source_statements(self):
+        _, passages, _ = prepare_evidence([
+            source("https://example.org/opinion", "The proposed policy may improve outcomes for smaller regional businesses.")
+        ])
+        claims = extract_candidate_claims(passages)
+        self.assertEqual(claims[0].statement_type, "opinion_or_qualified_statement")
 
     def test_provider_claim_requires_exact_evidence_quote(self):
         accepted, rejected = validate_model_claims(
@@ -280,6 +288,23 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(analysis.claims), len(analysis.assessments))
         self.assertEqual(analysis.sources[0].retrieved_at, "2026-01-15T12:00:00Z")
         self.assertIn("sources", analysis.to_dict())
+
+    def test_pipeline_exposes_transparent_lexical_relevance(self):
+        analysis = analyse_research(
+            "housing permits in April",
+            [source("https://example.org/report", "The city recorded housing permits during April and the monthly total increased.")],
+        )
+        self.assertEqual(len(analysis.relevance), 1)
+        self.assertIn("housing", analysis.relevance[0].matched_terms)
+        self.assertIn("coverage_ratio", analysis.to_dict()["relevance"][0])
+
+    def test_relevance_is_not_presented_as_source_credibility(self):
+        sources, passages, _ = prepare_evidence([
+            source("https://example.org/report", "Climate emissions increased during the latest annual reporting period.")
+        ])
+        result = assess_source_relevance("climate emissions", sources, passages)
+        self.assertIn(result[0].label, {"high_lexical_overlap", "some_lexical_overlap"})
+        self.assertNotIn("credibility_score", result[0].__dict__)
 
     def test_empty_source_set_reports_limitation(self):
         analysis = analyse_research("Question?", [])
