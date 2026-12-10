@@ -44,7 +44,7 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - [x] Normalize source metadata and bounded HTML/PDF evidence passages with stable provenance IDs.
 - [x] Preserve PDF page locators in the page reader.
 - [x] Extract sentence candidates and label qualified/opinion-like wording without asserting semantic fact detection.
-- [x] Validate model-proposed claims against exact retrieved quotations and reject fabricated/unlinked evidence.
+- [x] Validate model-proposed claims against exact retrieved quotations and reject fabricated, unrelated, or unlinked claims using a conservative lexical anchor check.
 - [x] Link claims to source passages and validate citation IDs.
 - [x] Compare same-domain and multi-domain appearances without claiming editorial independence.
 - [x] Flag possible numeric/negation conflicts while preserving uncertainty.
