@@ -1,6 +1,6 @@
 # Universal Research Engine — Pending Work Register
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 Working branch: `work/universal-research-engine-foundation`
 Final Phase 3 implementation commit: `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`
 
@@ -10,7 +10,7 @@ Final Phase 3 implementation commit: `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`
 - **Phase 2 — Architecture Design:** documented as completed against the current master blueprint.
 - **Phase 3 — Source Discovery Engine:** complete and CI-verified. GitHub Actions run #758 passed 378 backend tests, 86 Toolbox tests, mobile checks, and repository hygiene.
 - **Phase 4 — Web Browser and Page Reader:** complete and CI-verified. GitHub Actions run #770 passed 395 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo checks, and repository secret-file guard. Bounded HTML retrieval, controlled same-origin link navigation, bounded public PDF text extraction, and JavaScript-rendering detection are implemented in `src/webpage_reader.py`. PDF extraction uses the pure-Python `pypdf` dependency. OCR, JavaScript execution, and authenticated/paywalled content remain unsupported.
-- **Phase 5 — Research Intelligence:** pending.
+- **Phase 5 — Research Intelligence:** implementation complete; CI verification pending. Provider-independent evidence preparation, claim provenance, quotation validation, relevance/freshness indicators, conservative conflict detection, and research-only privacy payload are implemented.
 - **Phase 6 — Research Memory and Reporting:** pending.
 - **Phase 7 — Integration with Neha:** pending.
 - **Phase 8 — Security, Testing and Reliability:** ongoing cross-phase requirements; full release verification pending.
@@ -40,13 +40,20 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 
 ## Phase 5 — Research Intelligence
 
-- [ ] Break complicated requests into bounded subquestions.
-- [ ] Select relevant sources and collect evidence.
-- [ ] Extract claims with supporting passages.
-- [ ] Compare independent sources and preserve contradictions.
-- [ ] Evaluate publication/update dates and freshness.
-- [ ] Distinguish facts, opinions, inferences, and unsupported claims.
-- [ ] Generate evidence-based conclusions without invented confidence scores.
+- [x] Add bounded, validated subquestion planning interface.
+- [x] Normalize source metadata and bounded HTML/PDF evidence passages with stable provenance IDs.
+- [x] Preserve PDF page locators in the page reader.
+- [x] Extract sentence candidates and label qualified/opinion-like wording without asserting semantic fact detection.
+- [x] Validate model-proposed claims against exact retrieved quotations and reject fabricated/unlinked evidence.
+- [x] Link claims to source passages and validate citation IDs.
+- [x] Compare same-domain and multi-domain appearances without claiming editorial independence.
+- [x] Flag possible numeric/negation conflicts while preserving uncertainty.
+- [x] Add transparent lexical source-relevance indicators, not credibility scores.
+- [x] Evaluate publication/update dates and freshness, including unknown dates.
+- [x] Add a research-only reasoning payload that excludes history, personal memories, credentials, and device actions.
+- [x] Correct the provider privacy document to reflect actual ordinary-chat runtime forwarding and record the remaining privacy-hardening follow-up.
+- [x] Add deterministic Phase 5 tests and register them in backend CI.
+- [ ] Full backend/mobile/repository CI passes on the final Phase 5 commit.
 
 ## Phase 6 — Research Memory and Reporting
 
