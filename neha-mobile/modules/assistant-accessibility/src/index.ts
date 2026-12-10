@@ -18,6 +18,7 @@ export type CapturedScreen = {
 type NativeAccessibilityModule = {
   getStatus(): Promise<AccessibilityStatus>;
   openAccessibilitySettings(): Promise<void>;
+  startBackend(): Promise<{ submitted: boolean; service: string }>;
   captureScreen(): Promise<CapturedScreen>;
 };
 
@@ -37,6 +38,11 @@ export async function getAccessibilityStatus(): Promise<AccessibilityStatus> {
 export async function openAccessibilitySettings(): Promise<void> {
   if (!nativeModule) throw new Error('Accessibility control requires an Android development build.');
   return nativeModule.openAccessibilitySettings();
+}
+
+export async function startBackend(): Promise<{ submitted: boolean; service: string }> {
+  if (!nativeModule) throw new Error('Automatic backend startup requires an Android development build.');
+  return nativeModule.startBackend();
 }
 
 export async function captureScreen(): Promise<CapturedScreen> {
