@@ -14,6 +14,7 @@ import ssl
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from typing import Callable, Protocol
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from http.client import HTTPConnection, HTTPSConnection, HTTPException
@@ -115,6 +116,24 @@ class DiscoveryConfig:
             raise ValueError("max_sitemap_depth must be between 0 and 2.")
         if not 0 <= self.min_domain_interval <= 10:
             raise ValueError("min_domain_interval must be between 0 and 10 seconds.")
+
+
+class SearchAdapter(Protocol):
+    """Provider-independent contract for a query-based public search adapter."""
+
+    name: str
+
+    def search(self, query: str, limit: int) -> list[SourceCandidate]:
+        ...
+
+
+@dataclass(frozen=True)
+class _BoundSearchAdapter:
+    name: str
+    handler: Callable[[str, int], list[SourceCandidate]]
+
+    def search(self, query: str, limit: int) -> list[SourceCandidate]:
+        return self.handler(query, limit)
 
 
 # Curated public feeds. These are discovery seeds, not a claim of broad coverage.
@@ -611,8 +630,26 @@ def _parse_sitemap(body: bytes, base_url: str, discovered_at: str, limit: int):
 class SourceDiscoveryEngine:
     """Bounded source discovery using public web pages, feeds and sitemaps."""
 
-    def __init__(self, config: DiscoveryConfig | None = None):
+    def __init__(
+        self,
+        config: DiscoveryConfig | None = None,
+        search_adapters: list[SearchAdapter] | None = None,
+    ):
         self.config = config or DiscoveryConfig()
+        if search_adapters is None:
+            self.search_adapters = [
+                _BoundSearchAdapter("public_html_search", self.search_public_web),
+                _BoundSearchAdapter("github_public_html", self.search_open_repositories),
+            ]
+        else:
+            if not isinstance(search_adapters, list) or any(
+                not isinstance(getattr(adapter, "name", None), str)
+                or not getattr(adapter, "name", "").strip()
+                or not callable(getattr(adapter, "search", None))
+                for adapter in search_adapters
+            ):
+                raise TypeError("search_adapters must be a list of named adapters with a search() method.")
+            self.search_adapters = list(search_adapters)
 
     def search_public_web(self, query: str, limit: int | None = None) -> list[SourceCandidate]:
         query = _validate_query(query)
@@ -804,9 +841,14 @@ class SourceDiscoveryEngine:
         count = _bounded_limit(limit, self.config.max_results)
         report = DiscoveryReport(query=query.strip())
         collected: list[SourceCandidate] = []
-        methods = [("public_html_search", lambda: self.search_public_web(query, count))]
-        if include_open_repositories:
-            methods.append(("github_public_html", lambda: self.search_open_repositories(query, count)))
+        methods = [
+            (
+                adapter.name,
+                lambda selected=adapter: selected.search(query, count),
+            )
+            for adapter in self.search_adapters
+            if include_open_repositories or adapter.name != "github_public_html"
+        ]
         for index, feed_url in enumerate(feed_urls):
             methods.append(("feed_" + str(index + 1), lambda value=feed_url: self.discover_feed(value, count)))
         for index, sitemap_url in enumerate(sitemap_urls):
