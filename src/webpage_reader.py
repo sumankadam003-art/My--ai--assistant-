@@ -55,7 +55,7 @@ class _PageParser(HTMLParser):
 
     @staticmethod
     def _clean(value):
-        return re.sub(r"\\s+", " ", str(value or "")).strip()
+        return re.sub(r"\s+", " ", str(value or "")).strip()
 
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
@@ -256,12 +256,12 @@ def _request_once(url: str, timeout: int, max_bytes: int):
 
 def _decode_html(body: bytes, content_type: str):
     charset = None
-    match = re.search(r"charset\\s*=\\s*['\"]?([a-zA-Z0-9._-]+)", content_type, re.I)
+    match = re.search(r"charset\s*=\s*['\"]?([a-zA-Z0-9._-]+)", content_type, re.I)
     if match:
         charset = match.group(1)
     if not charset:
         head = body[:8192].decode("ascii", errors="ignore")
-        match = re.search(r"<meta[^>]+charset\\s*=\\s*['\"]?([a-zA-Z0-9._-]+)", head, re.I)
+        match = re.search(r"<meta[^>]+charset\s*=\s*['\"]?([a-zA-Z0-9._-]+)", head, re.I)
         if not match:
             match = re.search(r"<meta[^>]+content=['\"][^'\"]*charset=([a-zA-Z0-9._-]+)", head, re.I)
         if match:
@@ -322,9 +322,9 @@ def read_webpage(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = M
         # HTMLParser is intentionally tolerant; retain content parsed so far.
         pass
 
-    text = re.sub(r"[ \\t]+", " ", " ".join(parser.text_parts))
-    text = re.sub(r"\\s*\\n\\s*", "\\n", text)
-    text = re.sub(r"\\n{3,}", "\\n\\n", text).strip()
+    text = re.sub(r"[ \t]+", " ", " ".join(parser.text_parts))
+    text = re.sub(r"\s*\n\s*", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if not text:
         raise EmptyPageError()
 
