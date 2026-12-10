@@ -358,3 +358,30 @@ Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commi
 - Subquestion suggestions are bounded and deduplicated; absent a planner proposal, the original question is retained as one subquestion. This module does not claim autonomous LLM query decomposition.
 - Automated tests cover source normalization, provenance, PDF page locators, bounded planning, candidate extraction, quote verification, citation validation, same-domain deduplication, possible numeric/negation conflicts, freshness, privacy payload shape, and an end-to-end fixture pipeline.
 - No persistent research history, report store, mobile citation UI, chat intent router, or production provider call is added; those remain later-phase work.
+
+
+## Phase 6 — Research Memory and Reporting
+
+### Dedicated research storage
+- Added src/research_store.py with a separate Supabase table named neha_research_records. Research data is never written to neha_memories.
+- The store uses the backend-only Supabase service-role credential and requires the configured owner UUID to match every operation. It is not callable by mobile clients directly.
+- Supports saving an investigation, paginated owner-scoped history listing, single-record retrieval, deleting one record, and deleting all records for the configured owner.
+- Each record retains the question, mode, status, timestamps, bounded source metadata, evidence passages, claims, assessments, limitations, and optional structured/Markdown reports.
+- Enforced limits include 4,000-character questions, 8 sources, 640 passages, 500 claims/assessments, 512 KiB per serialized record, 100,000 characters per Markdown report, and bounded pagination.
+- The store fails closed when cloud configuration is missing, owner identity does not match, the response is malformed, or the service request fails. Raw service error bodies and credentials are not exposed.
+
+### Database migration and access
+- Added supabase/migrations/20261211000100_create_neha_research_records.sql.
+- The migration creates the dedicated table, owner/date indexes, JSON shape and field constraints, enables RLS, revokes direct anon/authenticated access, and grants table access to the trusted service_role backend.
+- This migration is committed as source code only. It has not been applied to the user's Supabase project; the new table does not exist until the owner applies the migration in Supabase.
+
+### Structured reporting
+- Added src/research_reporting.py to generate JSON and Markdown reports.
+- Citations are created only by resolving claim passage IDs against the supplied evidence passages and their source records. Fabricated passage IDs are omitted.
+- Reports include findings, support labels, source metadata, unresolved questions, limitations, and an interpretation warning. Unlinked claims are explicitly marked as lacking validated citations.
+- A caller-supplied summary is labelled as a draft interpretation, not independently verified fact.
+
+### Privacy and scope
+- Research records are separate from personal memory and ordinary chat history. No chat transcript, saved personal memory, owner credential, or provider key is part of the stored payload contract.
+- Phase 6 adds storage/reporting functions but does not add chat/API endpoints, automatic research routing, mobile citation UI, or provider calls. Those remain Phase 7.
+- Tests use mocked HTTP responses; no live Supabase writes or destructive data operations were performed.

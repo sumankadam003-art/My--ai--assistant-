@@ -165,3 +165,35 @@ Implementation complete; automated CI verification pending.
 - Repository secret-file guard passed.
 - Phase 5 status: **complete and CI-verified**.
 - No PR was created, no branch was merged, and no main-branch changes were made.
+
+
+## Phase 6 — Research Memory and Reporting
+
+Implementation added on branch work/universal-research-engine-foundation.
+
+### Added files
+- src/research_store.py: dedicated, owner-scoped Supabase persistence for research investigations.
+- src/research_reporting.py: structured JSON and Markdown report generation with citations resolved against actual evidence passages.
+- supabase/migrations/20261211000100_create_neha_research_records.sql: database schema, indexes, constraints, RLS enablement, and backend-only service-role grants.
+- tests/test_research_store.py: storage and report tests using mocked HTTP responses.
+
+### Storage contract
+- Uses neha_research_records, not neha_memories.
+- Owner ID must be a UUID equal to NEHA_CLOUD_OWNER_ID; the authenticated API layer must verify the local owner session before calling the store.
+- Supports create, paginated list, get, delete one, and delete all for the configured owner.
+- Persists bounded source metadata, evidence, claims, assessments, limitations and reports. It does not accept arbitrary chat history or personal-memory fields.
+- Request failures, invalid responses, owner mismatches, and unconfigured storage fail closed with sanitized errors.
+- Limits: 8 sources, 640 passages, 500 claims/assessments, 512 KiB serialized record, 100,000 Markdown characters, and bounded list pagination.
+
+### Reporting contract
+- Claims are cited only when their passage IDs resolve to an actual passage and source record.
+- Invalid citation IDs are ignored; unsupported claims remain visibly uncited.
+- Reports include source dates, support labels, unresolved questions and limitations.
+- Caller-provided summaries are labelled draft interpretations.
+
+### Verification and deployment notes
+- Added tests/test_research_store.py and registered it in the backend CI workflow.
+- Automated tests mock Supabase HTTP responses. No live cloud data was read, written, or deleted.
+- The SQL migration has not been applied to Supabase. The database table must be created by applying the migration before cloud persistence can work.
+- Phase 6 is awaiting CI verification; no PR or merge is created.
+- Phase 7 remains responsible for authenticated API endpoints, research routing and mobile source/report presentation.

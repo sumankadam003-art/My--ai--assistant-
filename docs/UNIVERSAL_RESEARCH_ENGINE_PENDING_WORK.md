@@ -11,7 +11,7 @@ Final Phase 3 implementation commit: `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`
 - **Phase 3 — Source Discovery Engine:** complete and CI-verified. GitHub Actions run #758 passed 378 backend tests, 86 Toolbox tests, mobile checks, and repository hygiene.
 - **Phase 4 — Web Browser and Page Reader:** complete and CI-verified. GitHub Actions run #770 passed 395 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo checks, and repository secret-file guard. Bounded HTML retrieval, controlled same-origin link navigation, bounded public PDF text extraction, and JavaScript-rendering detection are implemented in `src/webpage_reader.py`. PDF extraction uses the pure-Python `pypdf` dependency. OCR, JavaScript execution, and authenticated/paywalled content remain unsupported.
 - **Phase 5 — Research Intelligence:** complete and CI-verified. GitHub Actions run #790 passed on implementation commit `47aa42bb8af95ace28849261bdd6830be0224b29`; backend syntax/regression tests, Toolbox pytest, mobile TypeScript/Expo checks, and repository secret-file guard passed. Provider-independent evidence preparation, claim provenance, quotation/claim anchoring, relevance/freshness indicators, conservative conflict detection, and research-only privacy payload are implemented.
-- **Phase 6 — Research Memory and Reporting:** pending.
+- **Phase 6 — Research Memory and Reporting:** implementation committed; CI verification and Supabase migration application pending.
 - **Phase 7 — Integration with Neha:** pending.
 - **Phase 8 — Security, Testing and Reliability:** ongoing cross-phase requirements; full release verification pending.
 
@@ -57,11 +57,16 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 
 ## Phase 6 — Research Memory and Reporting
 
-- [ ] Create research history storage separate from personal memory.
-- [ ] Store research questions, dates, source records, evidence, and conclusions.
-- [ ] Retrieve previous investigations.
-- [ ] Generate structured reports with citations adjacent to claims.
-- [ ] Display unresolved questions and research limitations.
+- [x] Add dedicated Supabase research storage separate from personal memory.
+- [x] Store bounded questions, timestamps, sources, evidence passages, claims, assessments, limitations, and optional reports.
+- [x] Add owner-scoped create, paginated list, get, delete-one, and delete-all storage operations.
+- [x] Add a Supabase SQL migration with RLS enabled and direct anon/authenticated table access revoked.
+- [x] Generate structured JSON and Markdown reports with citations resolved against stored evidence IDs.
+- [x] Include unresolved questions, source metadata, support labels, and research limitations in reports.
+- [x] Add mocked storage/report tests and register them in backend CI.
+- [ ] Apply the SQL migration to the owner's Supabase project and verify the table/policies in the live project.
+- [ ] Pass full GitHub Actions backend, Toolbox, mobile, and repository-hygiene CI for the Phase 6 commit.
+
 
 ## Phase 7 — Integration with Neha
 
