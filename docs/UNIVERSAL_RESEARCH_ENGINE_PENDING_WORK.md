@@ -9,7 +9,7 @@ Final Phase 3 implementation commit: `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`
 - **Phase 1 — Existing System Audit:** documented as completed. Recheck the branch and baseline at the beginning of each implementation session.
 - **Phase 2 — Architecture Design:** documented as completed against the current master blueprint.
 - **Phase 3 — Source Discovery Engine:** complete and CI-verified. GitHub Actions run #758 passed 378 backend tests, 86 Toolbox tests, mobile checks, and repository hygiene.
-- **Phase 4 — Web Browser and Page Reader:** partially implemented. Existing bounded HTML retrieval, metadata, headings, and links are available in `src/webpage_reader.py`. PDF extraction, explicit controlled navigation, and JavaScript-rendering detection remain outstanding.
+- **Phase 4 — Web Browser and Page Reader:** implementation complete; awaiting final CI verification. Bounded HTML retrieval, controlled same-origin link navigation, bounded public PDF text extraction, and JavaScript-rendering detection are implemented in `src/webpage_reader.py`. PDF extraction uses the pure-Python `pypdf` dependency. OCR, JavaScript execution, and authenticated/paywalled content remain unsupported.
 - **Phase 5 — Research Intelligence:** pending.
 - **Phase 6 — Research Memory and Reporting:** pending.
 - **Phase 7 — Integration with Neha:** pending.
@@ -33,10 +33,10 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - [x] URL validation and public-DNS pinning.
 - [x] Redirect, response-size, timeout, and content-type limits.
 - [x] Readable HTML text, headings, metadata, and links.
-- [ ] Add controlled navigation that revalidates every selected link.
-- [ ] Add accessible PDF/document extraction with resource limits.
-- [ ] Detect and clearly report JavaScript-rendered pages that the HTTP reader cannot interpret.
-- [ ] Add tests for PDF parsing, malformed documents, and navigation boundaries.
+- [x] Add controlled navigation that revalidates every selected link; only links extracted from the source page can be selected, same-origin by default, with bounded page count.
+- [x] Add public PDF text extraction using pypdf with 5 MiB, 40-page, and 200,000-character limits; encrypted and image-only PDFs are reported without password handling or invented OCR.
+- [x] Detect likely JavaScript-dependent pages from static source indicators and clearly report unsupported rendering; no JavaScript is executed.
+- [x] Add Phase 4 tests for PDF extraction/error handling, JavaScript detection, and controlled-navigation boundaries.
 
 ## Phase 5 — Research Intelligence
 
@@ -88,3 +88,11 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - The discovery engine returns candidate URLs; it does not yet maintain a persistent, web-scale local index or recursively crawl the entire internet.
 - CI used deterministic fixtures; live public-source availability was not tested. Public HTML adapters may be blocked or change format.
 - \`src/web_search.py\` remains a legacy Tavily adapter, isolated from the new engine. The new discovery engine does not call it. Deprecation/removal requires a separate compatibility audit.
+
+
+### Phase 4 implementation notes
+- Added `read_linked_pages()`: accepts only URLs already extracted from the supplied page, defaults to same-origin navigation, caps navigation at five pages, and delegates each fetch to the existing URL/DNS/redirect safety checks.
+- Added `read_pdf()`: accepts public application/pdf responses only, verifies the PDF signature, follows only bounded validated redirects, and extracts text with pypdf. Limits are 5 MiB per file, 40 pages, and 200,000 output characters. Password-protected PDFs and image-only PDFs are not processed; OCR is not claimed.
+- HTML results now include `rendering_status` and `javascript_signals`. Empty JavaScript application shells return the stable `javascript_required` error code. Detection is heuristic and does not execute scripts.
+- CI installs pypdf and runs `tests.test_webpage_reader_phase4` in addition to the existing webpage-reader and source-discovery tests.
+- Final Phase 4 completion remains conditional on the full GitHub Actions run passing.
