@@ -455,7 +455,7 @@ def normalize_candidates(
         except DiscoveryError:
             continue
         existing = deduplicated.get(canonical)
-        normalized = SourceCandidate(
+        base_candidate = SourceCandidate(
             url=candidate.url,
             canonical_url=canonical,
             title=_text_only(candidate.title, 250),
@@ -466,17 +466,16 @@ def normalize_candidates(
             published_at=candidate.published_at,
             last_modified_at=candidate.last_modified_at,
         )
-        if existing is None or (not existing.title and normalized.title):
-            deduplicated[canonical] = normalized
-    ranked = [
-        SourceCandidate(
-            **{
-                **item.__dict__,
-                "relevance_score": _relevance(query, item),
-            }
+        normalized = SourceCandidate(
+            **{**base_candidate.__dict__, "relevance_score": _relevance(query, base_candidate)}
         )
-        for item in deduplicated.values()
-    ]
+        if (
+            existing is None
+            or normalized.relevance_score > existing.relevance_score
+            or (not existing.title and normalized.title)
+        ):
+            deduplicated[canonical] = normalized
+    ranked = list(deduplicated.values())
     ranked.sort(key=lambda item: (-item.relevance_score, item.canonical_url))
     return ranked[:limit]
 
