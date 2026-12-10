@@ -90,3 +90,26 @@ Implementation and automated verification complete.
 - Phase 3 produces normalized candidate URLs; it does not yet build a persistent web-wide crawl index or recursively crawl the internet.
 - Automated tests use controlled fixtures. Live availability of DuckDuckGo/GitHub HTML pages and the curated feeds was not asserted because these sources can restrict automated access and availability changes.
 - The legacy Tavily adapter in \`src/web_search.py\` remains isolated and unused by the new source discovery module. No paid/search API is required by Phase 3. Its removal is deferred to avoid breaking any existing caller before a separate compatibility audit.
+
+
+## Phase 4 — Web Browser and Page Reader
+
+Implementation added; final status is pending the full CI run.
+
+### Implementation
+- Extended `src/webpage_reader.py` without replacing its existing HTML extraction and public-DNS-pinned HTTP client.
+- Added `read_linked_pages()` for controlled navigation from a page's extracted link list. It rejects arbitrary URLs not present in the source page, blocks cross-origin navigation by default, deduplicates links, and limits one navigation operation to five destinations. Each fetch reuses the validated webpage reader, including redirect validation.
+- Added `read_pdf()` for public PDF retrieval and text extraction using pure-Python `pypdf`. The PDF path enforces a 5 MiB response limit, 40-page limit, 200,000-character output limit, timeout and redirect limits; it rejects encrypted PDFs and reports image-only/no-text PDFs without claiming OCR.
+- Added heuristic JavaScript-rendering detection based on common app-root/framework markers. HTML responses now include `rendering_status` and `javascript_signals`; empty JS application shells return `javascript_required`. Scripts are never executed.
+- Added `tests/test_webpage_reader_phase4.py` for same-origin navigation, cross-origin rejection, unlisted and unsafe links, navigation bounds, JavaScript shell detection, static-page classification, PDF extraction, encrypted/malformed/image-only PDFs, page limits, and invalid PDF signatures.
+- Updated CI to install pypdf and execute the Phase 4 test module.
+
+### Resource and safety boundaries
+- HTML: existing 1 MiB body limit, 15-second default timeout, and five-redirect limit.
+- PDF: 5 MiB body limit, maximum 40 pages, maximum 200,000 extracted characters, 15-second default timeout, and five redirects.
+- Navigation: maximum five pages per call; only source-page links are eligible; same-origin is the default.
+- No JS runtime, OCR, credentials, login, paywall/CAPTCHA bypass, or private-network access is added.
+- JavaScript detection is heuristic, not definitive. PDF text extraction does not guarantee safety against every adversarial PDF; the limits are intended for bounded public research documents, not bulk hostile-file processing.
+
+### Verification
+- Dedicated Phase 4 tests and full backend/mobile/repository CI are registered. The final GitHub Actions result will determine whether Phase 4 can be marked complete and CI-verified.
