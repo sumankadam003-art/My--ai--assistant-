@@ -269,3 +269,36 @@ Status: **Tasks 3.1–3.4 complete.** GitHub Actions run #740 passed all jobs, i
 ### Tests
 - `tests/test_webpage_reader.py` covers metadata, headings, links, entity decoding, malformed/empty HTML, unsupported content types and URL schemes, credential/port rejection, private DNS answers, redirect loops/limits, and resource-limit validation.
 - The reader remains isolated: no chat routing, provider, mobile, or device-action code was changed in Section 3.
+
+
+## 10. Phase 3 — Source Discovery Engine
+
+Status: **Implementation committed; automated verification is pending.** The Phase 3 implementation is separate from the historical HTML-reader implementation recorded below. Under the 10 December master blueprint, HTML page reading belongs to Phase 4.
+
+### Discovery architecture
+- \`src/source_discovery.py\` exposes \`SourceDiscoveryEngine\`, a provider-independent \`SearchAdapter\` protocol, normalized \`SourceCandidate\` records, and a JSON-serializable \`DiscoveryReport\`.
+- Default query adapters use public HTML pages only: DuckDuckGo's HTML search interface for general pages and GitHub's public HTML repository search for open-source repositories. These are best-effort sources, not guaranteed indexes. The system does not call their APIs.
+- RSS 2.0, Atom, sitemap URL sets, and sitemap indexes can be supplied as public source locations.
+- \`DEFAULT_FEED_CATALOG\` provides explicit starting feeds for arXiv AI, astrophysics and physics, and the GitHub Blog. The catalogue is intentionally small and extensible.
+- The engine can inject additional named search adapters without changing result normalization or orchestration.
+
+### Normalized candidate fields
+Each candidate includes its original URL, canonical URL, title and snippet when available, source type, discovery method, discovery timestamp, publication date when supplied by a feed, sitemap last-modified date as a separate field, and a lexical relevance score.
+
+Canonicalization removes URL fragments and common tracking parameters while preserving remaining query parameter order. Duplicate canonical URLs collapse to one candidate; where duplicates have different titles, the candidate with the better query-term match is retained. Ranking is a transparent lexical overlap heuristic only. It is not a credibility score, truth score, or verification result.
+
+### Safety and coverage limits
+- Query strings are capped; result counts, response bytes, timeouts, redirects, and sitemap depth are bounded.
+- Only HTTP(S) on standard ports is accepted. URL credentials and control characters are rejected.
+- DNS results are validated and connections are pinned to public IPs; private or restricted destinations are rejected.
+- TLS verification is enabled. Redirect destinations are revalidated and robots policy is checked before following feed/sitemap redirects.
+- Robots.txt is respected; inability to check the policy fails closed. Requests are spaced per domain, with no automatic retry loop.
+- RSS/Atom and sitemap XML reject DTD/entity declarations. Compressed responses are not accepted.
+- The discovery layer does not log in, submit forms, bypass CAPTCHAs/paywalls, execute JavaScript, or use cookies or application credentials.
+- Only the minimized research query is sent to public search pages. No conversation history, personal memories, provider credentials, or API keys are sent.
+- Public search pages can change or restrict automated access. A blocked adapter is reported as a failure; the engine must not work around that restriction. Feed and sitemap discovery remain independent alternatives.
+
+### Verification
+- Added \`tests/test_source_discovery.py\` for URL normalization, deduplication/ranking, public HTML result extraction, repository filtering, RSS/Atom parsing, sitemap and sitemap-index parsing, XML entity rejection, private DNS rejection, partial-failure reporting, query/limit bounds, multilingual tokenization, and adapter injection.
+- Registered the new test module in \`.github/workflows/neha-ci.yml\`.
+- The GitHub connector did not expose a new Actions run for the implementation commits. Therefore these tests are added but **not yet confirmed passing**. Phase 3 must remain unverified until the test suite and CI are actually run.
