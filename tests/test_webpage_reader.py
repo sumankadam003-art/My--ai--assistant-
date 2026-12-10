@@ -58,7 +58,7 @@ class WebpageExtractionTests(unittest.TestCase):
         self.assertEqual(page["title"], "Social title")
         self.assertEqual(page["description"], "Social description")
         self.assertIsNone(page["author"])
-        self.assertEqual(page["canonical_url"], "https://example.com/")
+        self.assertEqual(page["canonical_url"], "https://example.com/article")
 
     def test_extracts_nested_heading_text_and_html_entities(self):
         html = "<html><body><h1>Fish &amp; <em>Chips</em></h1><p>A &lt; B</p></body></html>"
