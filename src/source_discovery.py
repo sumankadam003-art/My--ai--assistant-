@@ -209,7 +209,6 @@ def canonicalize_url(url: str) -> str:
         if lower_key.startswith("utm_") or lower_key in _TRACKING_KEYS:
             continue
         query_items.append((key, value))
-    query_items.sort(key=lambda item: (item[0].lower(), item[1]))
     query = urlencode(query_items, doseq=True)
     path = re.sub(r"/{2,}", "/", parts.path or "/")
     if path != "/":
@@ -269,6 +268,7 @@ def _fetch_public_resource(
     config: DiscoveryConfig,
     accepted_types: set[str],
     allow_missing: bool = False,
+    check_redirect_robots: bool = False,
 ) -> dict:
     """Fetch a small public resource with pinned DNS, TLS verification and bounded redirects."""
     current = url
@@ -356,6 +356,8 @@ def _fetch_public_resource(
         if redirects >= config.max_redirects:
             raise DiscoveryError("The source exceeded the redirect limit.", "too_many_redirects")
         _validate_public_url(destination)
+        if check_redirect_robots:
+            _robots_allows(destination, config)
         current = destination
         redirects += 1
 
@@ -732,6 +734,7 @@ class SourceDiscoveryEngine:
             feed_url,
             config=self.config,
             accepted_types=_XML_TYPES,
+            check_redirect_robots=True,
         )
         _robots_allows(response["url"], self.config)
         return normalize_candidates(
@@ -759,6 +762,7 @@ class SourceDiscoveryEngine:
                 current,
                 config=self.config,
                 accepted_types=_XML_TYPES,
+                check_redirect_robots=True,
             )
             _robots_allows(response["url"], self.config)
             entries, nested = _parse_sitemap(
