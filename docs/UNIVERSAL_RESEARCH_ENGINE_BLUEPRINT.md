@@ -245,3 +245,27 @@ Do not call the engine complete until:
 7. Run regression, security, privacy, and end-to-end suites at every stage.
 
 No application code was changed as part of this design document.
+
+
+## 9. Section 3 — Webpage Reading (implemented)
+
+Status: Tasks 3.1–3.4 implemented in the isolated reader module; CI verification is tracked by the Section 3 development journal.
+
+### Implementation
+- `src/webpage_reader.py` provides `read_webpage(url, ...)`, returning normalized page data: requested/final/canonical URLs, HTTP status, content type, title, description, author, publisher, publication/update dates, headings, links, readable text, byte count, and redirect count.
+- HTML extraction uses Python's standard-library `HTMLParser`; scripts, styles, SVG, canvas, templates, and noscript content are excluded. Malformed HTML is handled on a best-effort basis.
+- Metadata supports common `name`, `property`, and `itemprop` values, including Open Graph and article dates. Missing metadata remains null rather than being invented.
+- Heading levels and HTTP(S) links are extracted. Relative links resolve against the fetched page URL; unsafe schemes and credential-bearing links are omitted.
+- Empty pages, non-HTML content, malformed URLs, HTTP/network failures, unsupported encodings, and limit violations produce stable `WebpageReadError.code` values. A page with no readable body text raises `EmptyPageError`.
+
+### Retrieval and security boundaries
+- Direct HTTP(S) only; standard ports 80 and 443 only.
+- DNS answers are checked and connections are pinned to a validated public IP. A DNS response containing any non-public address is rejected. Redirect destinations are independently validated and resolved.
+- No environment proxy, cookies, app credentials, owner tokens, local-file access, or JavaScript execution.
+- Maximum 1 MiB response body, 15-second default timeout, and five redirects. Compressed responses are rejected rather than decompressed without a separate bounded decoder.
+- TLS certificate verification remains enabled and the original hostname is used for TLS SNI/certificate validation.
+- This is a public HTML reader, not a full browser. JavaScript-rendered pages, login walls, paywalls, CAPTCHAs, and non-HTML documents are not supported.
+
+### Tests
+- `tests/test_webpage_reader.py` covers metadata, headings, links, entity decoding, malformed/empty HTML, unsupported content types and URL schemes, credential/port rejection, private DNS answers, redirect loops/limits, and resource-limit validation.
+- The reader remains isolated: no chat routing, provider, mobile, or device-action code was changed in Section 3.
