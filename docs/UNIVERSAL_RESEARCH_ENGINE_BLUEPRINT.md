@@ -337,7 +337,7 @@ Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commi
 
 ### Claim extraction and verification boundary
 - The baseline extractor identifies sentence candidates deterministically. This is candidate extraction, not a claim that every sentence is factual or true.
-- Optional provider-proposed claims are accepted only when a supplied quotation matches a real retrieved passage after whitespace normalization. Source identity and passage linkage are derived from the matched evidence, not trusted from provider output.
+- Optional provider-proposed claims are accepted only when a supplied quotation matches a real retrieved passage after whitespace normalization and the claim's key lexical terms, numbers, and negation are anchored to that quotation. Source identity and passage linkage are derived from matched evidence, not trusted from provider output. This is a conservative lexical guard, not semantic entailment verification.
 - Citation validation rejects passage IDs that do not exist in the current evidence set.
 - Evidence support labels distinguish single-source support, multiple-domain appearance, possible conflict, and unsupported claims. Multiple domains do not prove editorial independence or truth.
 - Conflict detection is deliberately conservative and heuristic: it flags lexically similar statements with differing numeric tokens or negation. It does not claim full semantic contradiction detection.
