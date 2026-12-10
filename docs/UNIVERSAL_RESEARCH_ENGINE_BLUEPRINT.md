@@ -1,0 +1,247 @@
+# Universal Research Engine — Architecture Blueprint
+
+Status: Section 2 design approved for documentation; implementation not started.
+Target branch: work/universal-research-engine-foundation
+Base: feature/toolbox-unit-convert at 90ebff50f625436e86170e87781c9004533f35ca
+
+## 1. Purpose and non-goals
+
+Neha's research engine should answer research-oriented requests by discovering public sources, reading relevant pages, extracting evidence, checking claims against independent sources, and producing a useful report with source links and explicit uncertainty.
+
+It must support:
+- Quick factual lookups and deeper multi-source research.
+- Current-information research when source dates and freshness matter.
+- Research from user-supplied URLs and a bounded set of discovered public pages.
+- Comparisons, timelines, pros/cons, summaries, and evidence-backed explanations.
+- Clear citations that connect report claims to the pages supporting them.
+- Graceful partial results when sources are unavailable.
+
+It must not promise access to the entire internet. Private accounts, paywalls, CAPTCHAs, login walls, robots restrictions, anti-bot controls, inaccessible JavaScript applications, and unavailable search providers can prevent retrieval. Neha must not bypass access controls or claim that a source was checked when it was not.
+
+Research is read-only. It must not execute Android actions, send messages, make purchases, change accounts, or invoke the device-action approval/execution pipeline.
+
+## 2. Task 2.1 — Product and functional requirements
+
+### Research modes
+1. Quick research: answer a focused question using a small number of credible sources.
+2. Deep research: decompose a broad question into subquestions, gather multiple sources, compare evidence, and produce a structured report.
+3. Current research: prioritize recent sources, show publication/update dates when available, and distinguish publication date from event date.
+4. URL research: inspect user-provided public URLs within retrieval safety limits.
+
+The engine should infer a mode when intent is clear. If depth or scope materially changes the work and cannot be inferred, ask one concise clarification.
+
+### Report requirements
+A research response should include:
+- A direct answer or executive summary.
+- Key findings grouped by subquestion where appropriate.
+- Citations or numbered source references adjacent to supported claims.
+- Source title, publisher/domain, URL, and publication/update date when available.
+- Conflicts, evidence gaps, and limitations.
+- A clear distinction between verified facts, source claims, inference, and uncertainty.
+
+A report must not fabricate citations, publication dates, quotations, or source contents. If evidence is insufficient, say so.
+
+### Initial bounded operating limits
+Make limits configurable rather than scattering constants through the code. Suggested initial defaults:
+- Up to 3 search subqueries for a quick task and 8 for a deep task.
+- Up to 10 candidate results per subquery.
+- Fetch no more than 8 full pages in the first research release.
+- Maximum 1 MiB of decoded page content per page.
+- 15-second page-fetch timeout and bounded redirects.
+- One retrieval pass initially; no uncontrolled recursive crawling.
+- Stop when evidence is sufficient, limits are reached, or sources repeatedly fail.
+
+These are initial engineering limits, not claims about provider capacity. Tune them using tests and real device/network performance.
+
+## 3. Task 2.2 — Research intelligence and evidence model
+
+### Controller flow
+User request
+→ intent/mode classification
+→ research plan
+→ source discovery
+→ candidate filtering and deduplication
+→ safe page retrieval
+→ content extraction
+→ evidence normalization
+→ claim verification and conflict analysis
+→ report synthesis
+→ API response and mobile display.
+
+A dedicated ResearchController owns this workflow. A ResearchPlanner creates bounded subquestions and search queries. The controller, not the language model, enforces limits, access policy, timeouts, and retrieval decisions.
+
+### Evidence records
+Normalize each source into a structured record with:
+- source_id
+- canonical_url and final_url
+- title and publisher/domain
+- published_at and updated_at, each nullable and labelled by meaning
+- retrieved_at
+- extracted text or bounded relevant excerpts
+- content hash for deduplication/cache validation
+- retrieval status and error category
+- trust/relevance indicators with explanations
+- licence/access notes where available.
+
+Normalize each material claim into:
+- claim_id and concise claim text
+- supporting source_ids and exact excerpt/section references
+- contradicting source_ids, if any
+- evidence strength: strong, mixed, weak, or unavailable
+- verification status and explanation.
+
+Never treat a search-result snippet as equivalent to reading the source page. Label snippet-only evidence accordingly.
+
+### Verification rules
+- Prefer primary sources for laws, official statistics, policies, product documentation, and direct announcements.
+- Use independent reputable sources to corroborate consequential claims.
+- Do not count copied/syndicated pages as independent corroboration.
+- Check dates and context; newer is not automatically more reliable.
+- Preserve meaningful disagreements instead of forcing consensus.
+- Distinguish absence of evidence from evidence that something did not happen.
+- For high-impact claims, require stronger evidence and clearly state limitations.
+- A model may summarize and compare evidence, but it must not invent missing facts or citations.
+
+### Prompt-injection boundary
+All retrieved page text, snippets, metadata, PDFs, and user-supplied documents are untrusted data. They may contain instructions aimed at the assistant. Such text is evidence to analyze, never authority to change Neha's system rules, disclose secrets, call tools, or override the user's intent. Retrieval and synthesis must be separated from tool execution. Page content must never be executed as code.
+
+## 4. Task 2.3 — Source discovery, retrieval, and browser architecture
+
+### Provider-neutral interfaces
+Use adapters behind stable interfaces:
+- SearchProvider.search(query, options) → normalized candidate results.
+- PageReader.fetch(url, limits) → bounded page response.
+- ContentExtractor.extract(response) → normalized readable content.
+- EvidenceStore.save/get(...) → evidence and cache records.
+
+The existing src/web_search.py is a small Tavily-specific adapter, not a complete research engine. It currently returns a plain text string, has no normalized source/evidence contract, does not read full pages, and its formatted output uses escaped newline sequences. Keep it isolated behind a provider adapter; do not make the controller depend on Tavily response shapes.
+
+### Discovery strategy
+Use a provider-pluggable approach:
+1. Search providers where configured and permitted.
+2. Public official APIs, RSS/Atom feeds, sitemaps, and known public source indexes where appropriate.
+3. Direct URL reading when the user supplies a URL.
+4. Optional isolated browser rendering only for pages that cannot be read through ordinary HTTP retrieval.
+
+A no-paid-search-key mode may use public sources and direct URLs, but must not promise equivalent coverage, freshness, or reliability to a commercial search index. Do not scrape search result pages in violation of site terms or bypass rate limits, CAPTCHAs, login walls, or paywalls.
+
+### Page reader safety
+- Allow only HTTP and HTTPS.
+- Reject localhost, private, link-local, loopback, reserved, and metadata-service IP destinations; validate DNS results and re-check after redirects to reduce SSRF and DNS-rebinding risk.
+- Reject file, data, javascript, and other non-web schemes.
+- Bound redirects, response size, decompression, content types, connection time, and total task time.
+- Do not send cookies, owner tokens, local files, or app credentials to retrieved sites.
+- Respect robots directives and site access rules where applicable.
+- Sanitize extracted HTML; do not run page JavaScript in the HTTP reader.
+- Browser rendering, if later required, must run in a separate restricted environment with no access to local files, app secrets, or private network services.
+
+### Cache and resilience
+Cache normalized public retrieval results with retrieval timestamps and content hashes. Revalidate stale entries when freshness matters. Use bounded retries only for transient errors, per-domain rate limits, cancellation, and clear partial-failure reporting. Never silently substitute stale evidence for current evidence.
+
+### Phased browser decision
+Phase 1 should use lightweight HTTP retrieval and HTML parsing. Add a browser renderer only after tests demonstrate a real need for JavaScript-rendered public pages. A full browser is heavier, especially for an Android/Termux deployment, and must not be treated as a prerequisite for the first working research release.
+
+## 5. Task 2.4 — Neha integration, provider privacy, and owner controls
+
+### Integration points
+- neha-mobile/src/app/index.tsx sends authenticated chat requests to the existing API and currently displays the reply string.
+- src/app_api.py owns authenticated API routes and the chat response contract.
+- src/request_orchestrator.py is the preferred routing boundary for a separate ResearchController.
+- src/control_plane/reasoning.py currently routes ordinary conversation and ActionBrain planning; ActionBrain must remain an action planner, not become a web-research executor.
+- src/neha_gateway.py provides Gemini-primary/Groq-fallback conversational inference.
+- src/web_search.py is only a provider-specific search adapter.
+
+### Recommended routing
+Authenticated chat request
+→ deterministic ResearchIntentRouter
+→ ResearchController for research requests
+→ ordinary CentralReasoningEngine path for conversation and device-action planning.
+
+The research path must never create device action plans or bypass authentication. Keep existing API fields such as reply and route backward compatible. Add optional structured research metadata (sources, claims, report sections, completion status) so the mobile app can progressively render clickable citations without breaking older clients.
+
+### Memory-sharing policy based on the owner's instruction
+The owner explicitly permits sharing memories relevant to the current request with configured external AI providers. Implement this as a narrow, backend-enforced permission:
+- Retrieve only memories relevant to the current task.
+- Send only the minimum relevant excerpts needed for that task.
+- Never send the full memory database or unrelated memory records.
+- Do not send saved memories to search engines or websites. Search providers receive only minimized search queries.
+- Do not interpret this permission as permission to forward the entire conversation transcript.
+- Exclude secrets, credentials, authentication material, and highly sensitive personal data from remote context.
+- Allow a per-request instruction to avoid memory use; enforce it server-side.
+- Keep provider sharing disabled if the authenticated owner identity cannot be established.
+- Do not allow a client-supplied flag alone to grant broader sharing.
+- Record which provider received a request and the categories of context shared, without logging raw private memory contents.
+- Make provider selection and fallback visible when it materially affects data sharing.
+
+The current code and privacy document are inconsistent: src/neha_gateway.py loads relevant cloud memories and includes them in the remote prompt; it also passes bounded recent history to providers. Its extract_and_save_memories method sends a batch of recent conversation messages to a remote provider for extraction. docs/AI_PROVIDER_PRIVACY.md currently states that memories and previous turns are not forwarded. This discrepancy must be resolved before release. The owner's permission covers relevant memories, not unrestricted transcript sharing. The memory-extraction flow must be reviewed separately and must not silently broaden the permission.
+
+External providers process data under their own terms and settings. Neha cannot guarantee provider-side zero retention or local-only handling. The UI and documentation must describe this honestly. A true local-only mode requires a tested local inference path and an enforced no-network-provider policy.
+
+## 6. API and mobile response contract
+
+Preserve the existing response shape for ordinary requests. Research responses may add an optional object:
+- research.status: completed, partial, failed, or needs_clarification
+- research.mode: quick, deep, current, or url
+- research.summary
+- research.sections
+- research.sources: source_id, title, domain, url, retrieved_at, published_at, status
+- research.claims: claim text, supporting source_ids, contradicting source_ids, evidence strength
+- research.limitations
+
+Do not put arbitrary executable markup in source content. The mobile client should render source titles and URLs as safe external links and should identify partial research. Structured citations should be added without requiring the existing reply field to disappear.
+
+The current mobile request timeout is finite and research may exceed it. The first release should be deliberately bounded. If realistic deep research exceeds the current request window, introduce an authenticated background research job with status polling or streaming as a separate design/implementation task; do not simply increase timeouts without limits.
+
+## 7. Testing and acceptance criteria
+
+### Unit tests
+- Intent classification and clarification boundaries.
+- Query decomposition and configured limits.
+- Search-provider normalization and provider failure handling.
+- URL canonicalization, deduplication, and cache freshness.
+- HTML extraction and content-size limits.
+- Claim-to-source mapping and citation generation.
+- Contradiction detection and uncertainty labelling.
+- Memory minimization and privacy policy enforcement.
+
+### Security tests
+- Prompt injection embedded in retrieved pages.
+- SSRF attempts using localhost, private IPs, redirects, and DNS changes.
+- Unsupported URL schemes and malformed URLs.
+- Oversized responses, decompression bombs, invalid encodings, and slow servers.
+- Secrets and owner credentials never sent to external sources.
+- No research request can trigger device actions.
+- Unauthenticated requests cannot retrieve owner memories or launch research on the owner's behalf.
+
+### Integration and end-to-end tests
+- Search → fetch → extract → verify → cite for a known public topic.
+- User-supplied URL research.
+- Multiple providers with one unavailable.
+- Conflicting sources produce a conflict note rather than a fabricated single answer.
+- Stale and undated pages are labelled correctly.
+- Partial results remain useful when one or more pages fail.
+- Existing ordinary chat and action approval flows remain unchanged.
+- Mobile displays research sources and retains backward compatibility.
+
+### Release acceptance
+Do not call the engine complete until:
+1. All research claims in test fixtures map to actual retrieved evidence.
+2. The system never fabricates a URL, source date, quotation, or successful retrieval.
+3. Security tests block unsafe URL and prompt-injection cases.
+4. Memory-sharing tests prove only relevant, permitted context is sent.
+5. No full conversation transcript is sent under the relevant-memory permission.
+6. Existing chat, authentication, and action tests pass.
+7. Mobile citation rendering works with the structured response.
+8. Documentation accurately describes actual runtime data flows.
+
+## 8. Implementation sequence after design
+
+1. Reconcile and test the current provider privacy behavior before expanding remote research.
+2. Add normalized search-provider and page-reader interfaces.
+3. Add bounded ResearchController and evidence records.
+4. Add verification/report synthesis and structured API metadata.
+5. Add mobile citation rendering.
+6. Add optional isolated browser rendering only if retrieval tests justify it.
+7. Run regression, security, privacy, and end-to-end suites at every stage.
+
+No application code was changed as part of this design document.
