@@ -35,7 +35,7 @@ def test_toolbox_profiles_appear_in_unified_catalogue_without_handler_metadata()
     assert "handler" not in calculator
     assert date_tool["source"] == "toolbox"
     assert {item["capability_id"] for item in registry.planner_catalogue()} == {
-        "utility.calculator", "system.date_today"
+        "utility.calculator", "system.date_today", "utility.unit_convert"
     }
 
 
