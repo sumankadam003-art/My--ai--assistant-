@@ -166,22 +166,45 @@ class ResearchStore:
         if unknown:
             raise ResearchStoreError("Research payload contains unsupported fields.", "invalid_record")
         clean = _bounded_json(payload, maximum=MAX_RECORD_BYTES, label="Research payload")
-        bounds = {
-            "sources": 8,
-            "passages": 640,
-            "claims": 500,
-            "assessments": 500,
-            "relevance": 8,
-            "rejected_claims": 500,
-            "subquestions": 8,
-            "limitations": 100,
-            "conclusions": 100,
+        schemas = {
+            "sources": (8, {
+                "source_id", "url", "canonical_url", "title", "publisher", "domain",
+                "published_at", "updated_at", "retrieved_at", "content_hash",
+                "source_kind", "retrieval_status", "is_primary_source",
+            }),
+            "passages": (640, {
+                "passage_id", "source_id", "text", "locator", "start_offset", "end_offset",
+            }),
+            "claims": (500, {
+                "claim_id", "text", "evidence_passage_ids", "extraction_method", "statement_type",
+            }),
+            "assessments": (500, {
+                "claim_id", "status", "supporting_source_ids", "supporting_domains",
+                "conflicting_claim_ids", "explanation",
+            }),
+            "relevance": (8, {
+                "source_id", "matched_terms", "query_terms", "coverage_ratio", "label",
+            }),
+            "rejected_claims": (500, {"claim", "reason"}),
         }
-        for key, maximum in bounds.items():
-            if key in clean and (
-                not isinstance(clean[key], list) or len(clean[key]) > maximum
-            ):
+        for key, (maximum, allowed_fields) in schemas.items():
+            if key not in clean:
+                continue
+            items = clean[key]
+            if not isinstance(items, list) or len(items) > maximum:
                 raise ResearchStoreError(f"Research {key} exceeds its allowed count.", "invalid_record")
+            for item in items:
+                if not isinstance(item, dict) or set(item) - allowed_fields:
+                    raise ResearchStoreError(f"Research {key} contains unsupported fields.", "invalid_record")
+        for key, maximum in (("subquestions", 8), ("limitations", 100), ("conclusions", 100)):
+            if key not in clean:
+                continue
+            items = clean[key]
+            if (
+                not isinstance(items, list) or len(items) > maximum
+                or any(not isinstance(item, str) or len(item) > 2000 for item in items)
+            ):
+                raise ResearchStoreError(f"Research {key} exceeds its allowed count or text length.", "invalid_record")
         return clean
 
     def save_investigation(
@@ -200,7 +223,10 @@ class ResearchStore:
         owner_id = self._authorize_owner(owner_id)
         if not isinstance(question, str) or not question.strip() or len(question.strip()) > 4000:
             raise ResearchStoreError("Question must contain 1–4000 characters.", "invalid_record")
-        if mode not in ALLOWED_MODES or status not in ALLOWED_STATUSES:
+        if (
+            not isinstance(mode, str) or mode not in ALLOWED_MODES
+            or not isinstance(status, str) or status not in ALLOWED_STATUSES
+        ):
             raise ResearchStoreError("Research mode or status is invalid.", "invalid_record")
         if record_id is None:
             record_id = str(uuid.uuid4())

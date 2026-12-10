@@ -3,6 +3,33 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
+import re
+from urllib.parse import quote, urlsplit
+
+
+def _safe_url(value: Any) -> str | None:
+    if not isinstance(value, str) or len(value) > 4096:
+        return None
+    try:
+        parts = urlsplit(value)
+        if (
+            parts.scheme.lower() not in {"http", "https"}
+            or not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+            or any(ord(char) < 32 for char in value)
+        ):
+            return None
+        return quote(value, safe=":/?&=%#@;,+!$*-")
+    except ValueError:
+        return None
+
+
+def _md_escape(value: Any) -> str:
+    text = str(value)
+    for char in ("\\", chr(96), "*", "_", "{", "}", "[", "]", "<", ">", "(", ")", "#", "+", ".", "!", "|"):
+        text = text.replace(char, "\\" + char)
+    return text
 
 
 class ResearchReportingError(ValueError):
@@ -32,6 +59,12 @@ def build_research_report(
     """
     if not isinstance(question, str) or not question.strip() or len(question.strip()) > 4000:
         raise ResearchReportingError("Question must contain 1–4000 characters.")
+    if summary is not None and not isinstance(summary, str):
+        raise ResearchReportingError("Summary must be text.")
+    if generated_at is not None and (
+        not isinstance(generated_at, str) or not generated_at.strip() or len(generated_at) > 64
+    ):
+        raise ResearchReportingError("Generated timestamp is invalid.")
     data = _as_dict(analysis)
     sources = data.get("sources", [])
     passages = data.get("passages", [])
@@ -77,7 +110,7 @@ def build_research_report(
                 "source_id": source.get("source_id"),
                 "title": source.get("title") or source.get("domain") or "Untitled source",
                 "domain": source.get("domain"),
-                "url": source.get("url"),
+                "url": _safe_url(source.get("url")),
                 "locator": passage.get("locator"),
                 "quote": passage.get("text"),
             })
@@ -123,7 +156,7 @@ def build_research_report(
                 "title": item.get("title"),
                 "publisher": item.get("publisher"),
                 "domain": item.get("domain"),
-                "url": item.get("url"),
+                "url": _safe_url(item.get("url")),
                 "published_at": item.get("published_at"),
                 "updated_at": item.get("updated_at"),
                 "retrieved_at": item.get("retrieved_at"),
@@ -141,36 +174,44 @@ def build_research_report(
         "",
         "## Summary",
         "",
-        report_summary,
+        _md_escape(report_summary),
         "",
         "## Findings",
         "",
     ]
     for index, finding in enumerate(findings, start=1):
-        lines.append(f"{index}. **{finding['text']}**")
+        lines.append(f"{index}. **{_md_escape(finding['text'])}**")
         lines.append(f"   - Evidence assessment: {finding['assessment']}")
         if finding["assessment_explanation"]:
-            lines.append(f"   - Assessment note: {finding['assessment_explanation']}")
+            lines.append(f"   - Assessment note: {_md_escape(finding['assessment_explanation'])}")
         if finding["citations"]:
             for citation in finding["citations"]:
                 title = citation["title"]
-                url = citation.get("url") or ""
-                locator = citation.get("locator") or "location not specified"
-                domain = citation.get("domain") or "domain unknown"
-                lines.append(f"   - Citation: [{title}]({url}) — {domain}; {locator}.")
+                url = citation.get("url")
+                locator = _md_escape(citation.get("locator") or "location not specified")
+                domain = _md_escape(citation.get("domain") or "domain unknown")
+                safe_title = _md_escape(title)
+                if url:
+                    lines.append(f"   - Citation: [{safe_title}](<{url}>) — {domain}; {locator}.")
+                else:
+                    lines.append(f"   - Citation: {safe_title} — {domain}; {locator} (URL unavailable).")
         else:
             lines.append("   - Citation: No validated source passage is linked to this finding.")
     lines.extend(["", "## Sources", ""])
     for source in report["sources"]:
-        title = source.get("title") or source.get("domain") or "Untitled source"
-        url = source.get("url") or ""
-        lines.append(f"- [{title}]({url}) — {source.get('domain') or 'domain unknown'}; "
-                     f"published: {source.get('published_at') or 'unknown'}; "
-                     f"updated: {source.get('updated_at') or 'unknown'}.")
+        title = _md_escape(source.get("title") or source.get("domain") or "Untitled source")
+        url = source.get("url")
+        domain = _md_escape(source.get("domain") or "domain unknown")
+        published = _md_escape(source.get("published_at") or "unknown")
+        updated = _md_escape(source.get("updated_at") or "unknown")
+        if url:
+            lines.append(f"- [{title}](<{url}>) — {domain}; published: {published}; updated: {updated}.")
+        else:
+            lines.append(f"- {title} — {domain}; published: {published}; updated: {updated}.")
     lines.extend(["", "## Unresolved questions", ""])
-    lines.extend([f"- {item}" for item in clean_unresolved] or ["- None recorded."])
+    lines.extend([f"- {_md_escape(item)}" for item in clean_unresolved] or ["- None recorded."])
     lines.extend(["", "## Limitations", ""])
-    lines.extend([f"- {item}" for item in clean_limitations] or ["- No additional limitations recorded."])
+    lines.extend([f"- {_md_escape(item)}" for item in clean_limitations] or ["- No additional limitations recorded."])
     lines.extend([
         "",
         "## Interpretation warning",

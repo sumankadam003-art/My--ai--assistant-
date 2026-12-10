@@ -181,6 +181,18 @@ class ResearchReportingTests(unittest.TestCase):
         with self.assertRaises(ResearchReportingError):
             build_research_report("", sample_payload())
 
+    def test_report_does_not_create_links_for_unsafe_source_urls(self):
+        analysis = sample_payload()
+        analysis["sources"][0]["url"] = "javascript:alert(1)"
+        analysis["claims"][0]["text"] = "Finding ](javascript:alert(2))"
+        built = build_research_report("Q", analysis)
+        self.assertNotIn("javascript:", built["markdown"])
+        self.assertIn("URL unavailable", built["markdown"])
+
+    def test_report_rejects_non_text_summary(self):
+        with self.assertRaises(ResearchReportingError):
+            build_research_report("Q", sample_payload(), summary={"private": "object"})
+
 
 if __name__ == "__main__":
     unittest.main()
