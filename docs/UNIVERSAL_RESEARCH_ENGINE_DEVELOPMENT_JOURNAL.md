@@ -101,7 +101,8 @@ Implementation and verification complete.
 - Added `read_linked_pages()` for controlled navigation from a page's extracted link list. It rejects arbitrary URLs not present in the source page, blocks cross-origin navigation by default, deduplicates links, and limits one navigation operation to five destinations. Each fetch reuses the validated webpage reader, including redirect validation.
 - Added `read_pdf()` for public PDF retrieval and text extraction using pure-Python `pypdf`. The PDF path enforces a 5 MiB response limit, 40-page limit, 200,000-character output limit, timeout and redirect limits; it rejects encrypted PDFs and reports image-only/no-text PDFs without claiming OCR.
 - Added heuristic JavaScript-rendering detection based on common app-root/framework markers. HTML responses now include `rendering_status` and `javascript_signals`; empty JS application shells return `javascript_required`. Scripts are never executed.
-- Added `tests/test_webpage_reader_phase4.py` for same-origin navigation, cross-origin rejection, unlisted and unsafe links, navigation bounds, JavaScript shell detection, static-page classification, PDF extraction, encrypted/malformed/image-only PDFs, page limits, and invalid PDF signatures.
+- Added `tests/test_webpage_reader_phase4.py` for same-origin navigation, cross-origin rejection, unlisted and unsafe links, navigation bounds, JavaScript shell detection, static-page classification, real generated-PDF text extraction, encrypted/malformed/image-only PDFs, page limits, and invalid PDF signatures.
+- Termux runtime dependency: install PDF support with `python -m pip install pypdf`.
 - Updated CI to install pypdf and execute the Phase 4 test module.
 
 ### Resource and safety boundaries
@@ -116,8 +117,8 @@ Implementation and verification complete.
 
 
 ### Final Phase 4 verification
-- GitHub Actions run **#766** passed on implementation commit `9ea721368a79338884da6c671e9c0097f93e004b`.
-- Backend regression suite: **394 tests passed** (including all 17 existing webpage-reader tests and the new Phase 4 test module).
+- GitHub Actions run **#770** passed on implementation commit `664a84277e1b255cc4e6b1d9c53bf2e8c41c1a4d`.
+- Backend regression suite: **395 tests passed** (including all 17 existing webpage-reader tests and the new Phase 4 test module).
 - Toolbox pytest suite: **86 tests passed**.
 - Mobile TypeScript/Expo and Android project validation: passed.
 - Repository secret-file guard: passed.
