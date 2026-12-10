@@ -142,6 +142,23 @@ DEFAULT_FEED_CATALOG = (
 )
 
 
+def _bounded_limit(value: int | None, default: int) -> int:
+    if value is None:
+        return default
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= MAX_RESULTS:
+        raise ValueError("limit must be an integer between 1 and 25.")
+    return value
+
+
+def _validate_query(query: str) -> str:
+    if not isinstance(query, str) or not query.strip():
+        raise DiscoveryError("A non-empty search query is required.", "invalid_query")
+    cleaned = query.strip()
+    if len(cleaned) > 512:
+        raise DiscoveryError("Search queries are limited to 512 characters.", "query_too_long")
+    return cleaned
+
+
 def _utc_now() -> str:
     from datetime import datetime, timezone
     return datetime.now(timezone.utc).isoformat()
@@ -597,14 +614,13 @@ class SourceDiscoveryEngine:
         self.config = config or DiscoveryConfig()
 
     def search_public_web(self, query: str, limit: int | None = None) -> list[SourceCandidate]:
-        if not isinstance(query, str) or not query.strip():
-            raise DiscoveryError("A non-empty search query is required.", "invalid_query")
+        query = _validate_query(query)
         from urllib.parse import urlencode
         try:
             from .webpage_reader import read_webpage, WebpageReadError
         except ImportError:
             from webpage_reader import read_webpage, WebpageReadError
-        count = min(limit or self.config.max_results, self.config.max_results)
+        count = _bounded_limit(limit, self.config.max_results)
         search_url = "https://html.duckduckgo.com/html/?" + urlencode({"q": query.strip()})
         _robots_allows(search_url, self.config)
         _wait_for_domain("html.duckduckgo.com", self.config.min_domain_interval)
@@ -648,11 +664,13 @@ class SourceDiscoveryEngine:
         return normalize_candidates(results, query, count)
 
     def search_open_repositories(self, query: str, limit: int | None = None) -> list[SourceCandidate]:
-        if not isinstance(query, str) or not query.strip():
-            raise DiscoveryError("A non-empty repository query is required.", "invalid_query")
+        query = _validate_query(query)
         from urllib.parse import urlencode
-        from webpage_reader import read_webpage, WebpageReadError
-        count = min(limit or self.config.max_results, self.config.max_results)
+        try:
+            from .webpage_reader import read_webpage, WebpageReadError
+        except ImportError:
+            from webpage_reader import read_webpage, WebpageReadError
+        count = _bounded_limit(limit, self.config.max_results)
         search_url = "https://github.com/search?" + urlencode({"q": query.strip(), "type": "repositories"})
         _robots_allows(search_url, self.config)
         _wait_for_domain("github.com", self.config.min_domain_interval)
@@ -708,7 +726,7 @@ class SourceDiscoveryEngine:
         return normalize_candidates(results, query, count)
 
     def discover_feed(self, feed_url: str, limit: int | None = None) -> list[SourceCandidate]:
-        count = min(limit or self.config.max_results, self.config.max_results)
+        count = _bounded_limit(limit, self.config.max_results)
         _robots_allows(feed_url, self.config)
         response = _fetch_public_resource(
             feed_url,
@@ -723,7 +741,7 @@ class SourceDiscoveryEngine:
         )
 
     def discover_sitemap(self, sitemap_url: str, limit: int | None = None) -> list[SourceCandidate]:
-        count = min(limit or self.config.max_results, self.config.max_results)
+        count = _bounded_limit(limit, self.config.max_results)
         results: list[SourceCandidate] = []
         visited: set[str] = set()
         queue: list[tuple[str, int]] = [(sitemap_url, 0)]
@@ -779,9 +797,8 @@ class SourceDiscoveryEngine:
         limit: int | None = None,
     ) -> DiscoveryReport:
         """Run available discovery methods and preserve partial failures explicitly."""
-        if not isinstance(query, str) or not query.strip():
-            raise DiscoveryError("A non-empty search query is required.", "invalid_query")
-        count = min(limit or self.config.max_results, self.config.max_results)
+        query = _validate_query(query)
+        count = _bounded_limit(limit, self.config.max_results)
         report = DiscoveryReport(query=query.strip())
         collected: list[SourceCandidate] = []
         methods = [("public_html_search", lambda: self.search_public_web(query, count))]
@@ -834,6 +851,7 @@ def discover_default_feeds(
     limit_per_feed: int = 10,
 ) -> dict:
     """Discover entries from the small, explicit public-feed seed catalogue."""
+    limit_per_feed = _bounded_limit(limit_per_feed, 10)
     selected = [
         item for item in DEFAULT_FEED_CATALOG
         if categories is None or item["category"] in set(categories)
