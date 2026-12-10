@@ -14,6 +14,13 @@ from src.toolbox.packages.unit_convert import unit_convert
         (0, "c", "f", 32),
         (32, "f", "c", 0),
         (273.15, "k", "c", 0),
+        (5, "kilometre", "metre", 5000),
+        (2, "kilometers", "meters", 2000),
+        (100, "centimetres", "metres", 1),
+        (1, "kilogram", "grams", 1000),
+        (0, "Celsius", "Fahrenheit", 32),
+        (32, "degrees Fahrenheit", "centigrade", 0),
+        (273.15, "kelvin", "°C", 0),
     ],
 )
 def test_unit_converter_supported_conversions(value, source, target, expected):
