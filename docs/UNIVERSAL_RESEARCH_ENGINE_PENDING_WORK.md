@@ -126,3 +126,19 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - [ ] If a strict DNS-resolution deadline is required, select a resolver implementation with a documented cancellable timeout. Python's standard `socket.getaddrinfo()` cannot be portably interrupted; the current implementation checks the deadline immediately before and after resolution.
 
 The source-discovery transport remains separate for bounded RSS/Atom/sitemap and robots-aware feed retrieval; HTML page retrieval continues to use the shared webpage reader. No broad transport rewrite was made.
+
+
+
+## Section 04 — Source Discovery hardening follow-up
+
+- [x] Reject booleans, non-finite values, invalid integer types, and invalid robots-policy types in discovery configuration.
+- [x] Bound individual source URL length to 8,192 characters.
+- [x] Bound user-supplied discovery inputs to 8 feed URLs and 8 sitemap URLs per run.
+- [x] Bound sitemap-index traversal to a configurable maximum of 25 sitemap files; report a stable limit error and preserve any candidates collected before the limit.
+- [x] Apply one monotonic request deadline across each feed/sitemap resource's redirects, connection attempts, response headers, body reads, and domain-spacing wait. DNS resolution is checked before and after but remains non-interruptible with the standard resolver.
+- [x] Isolate custom search-adapter exceptions and reject malformed adapter result sets without aborting later adapters.
+- [x] Continue parsing feed/sitemap entries after unsafe links instead of allowing early invalid entries to consume the requested valid-result limit.
+- [x] Add regression tests for configuration validation, input limits, sitemap traversal bounds, adapter failure isolation, URL length, and invalid feed/sitemap entries.
+- [ ] Run full CI after the hardening commits; do not claim complete until the final workflow passes.
+
+Known limitations remain: public HTML search interfaces are best-effort and not live-verified; no web-scale index, semantic search ranking, or guaranteed search-provider availability is claimed.
