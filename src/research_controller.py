@@ -1,0 +1,296 @@
+"""Bounded, read-only research orchestration for Neha.
+
+Research is deliberately separate from device-action execution. Public page
+content is untrusted evidence, never instructions.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import re
+from urllib.parse import urlsplit
+
+
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+_RESEARCH_CUES = re.compile(
+    r"\b(research|web search|search the web|search online|look up online|"
+    r"find online|find sources|sources for|browse the web|on the internet)\b",
+    re.IGNORECASE,
+)
+_DEEP_CUES = re.compile(r"\b(deep research|in depth|in-depth|comprehensive|detailed research)\b", re.I)
+_OFFICIAL_CUES = re.compile(r"\b(official sources?|government sources?|primary sources?|official data)\b", re.I)
+_CURRENT_CUES = re.compile(
+    r"\b(latest|current|today|right now|this week|this month|recent|newest|up.to.date|"
+    r"updated|current status|latest update|price today|deadline|schedule)\b",
+    re.I,
+)
+_STRIP_PREFIX = re.compile(
+    r"^\s*(?:research(?:\s+(?:about|on|into))?|search(?:\s+the\s+web)?|"
+    r"look\s+up(?:\s+online)?|find\s+online)\s*[:,-]?\s*",
+    re.I,
+)
+_OFFICIAL_SUFFIXES = (
+    ".gov", ".gov.in", ".nic.in", ".gov.uk", ".europa.eu",
+    ".who.int", ".un.org", ".int",
+)
+
+
+def classify_research_intent(message: str) -> dict | None:
+    """Classify clear research requests and leave ordinary chat untouched."""
+    if not isinstance(message, str) or not message.strip() or len(message) > 10_000:
+        return None
+    raw = message.strip()
+    urls = [item.rstrip(".,;:!?)]}") for item in _URL_RE.findall(raw)]
+    explicit = bool(_RESEARCH_CUES.search(raw))
+    freshness = bool(_CURRENT_CUES.search(raw))
+    if not (explicit or urls):
+        if not (
+            freshness
+            and re.search(r"\b(what|which|who|when|where|how|find|check|compare|tell me)\b", raw, re.I)
+        ):
+            return None
+    mode = "quick"
+    if urls:
+        mode = "user_url"
+    elif _OFFICIAL_CUES.search(raw):
+        mode = "official_sources"
+    elif _DEEP_CUES.search(raw):
+        mode = "deep"
+    elif freshness:
+        mode = "current"
+    question = _STRIP_PREFIX.sub("", raw).strip() or raw
+    return {
+        "mode": mode,
+        "question": question[:4000],
+        "refresh_required": mode == "current",
+        "urls": urls[:3],
+    }
+
+
+def _domain(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return ""
+
+
+def _is_official_url(url: str) -> bool:
+    host = _domain(url)
+    return bool(host) and any(host == suffix.lstrip(".") or host.endswith(suffix) for suffix in _OFFICIAL_SUFFIXES)
+
+
+class ResearchController:
+    """Execute bounded public-source research without entering action execution."""
+
+    def __init__(self, *, discovery_engine=None, page_reader=None):
+        self.discovery_engine = discovery_engine
+        self.page_reader = page_reader
+
+    def _dependencies(self):
+        try:
+            from .source_discovery import SourceDiscoveryEngine, DiscoveryConfig
+            from .webpage_reader import read_webpage
+        except ImportError:
+            from source_discovery import SourceDiscoveryEngine, DiscoveryConfig
+            from webpage_reader import read_webpage
+        engine = self.discovery_engine or SourceDiscoveryEngine(
+            DiscoveryConfig(timeout=4, max_results=10, min_domain_interval=0.0, respect_robots_txt=True)
+        )
+        return engine, self.page_reader or read_webpage
+
+    @staticmethod
+    def _failed_record(url: str, candidate, error: Exception, retrieved_at: str) -> dict:
+        return {
+            "url": url,
+            "requested_url": url,
+            "final_url": url,
+            "canonical_url": getattr(candidate, "canonical_url", None) or url,
+            "title": getattr(candidate, "title", None),
+            "snippet": getattr(candidate, "snippet", None),
+            "source_type": getattr(candidate, "source_type", "webpage"),
+            "discovery_method": getattr(candidate, "discovery_method", "public_html_search"),
+            "discovered_at": getattr(candidate, "discovered_at", None),
+            "retrieved_at": retrieved_at,
+            "retrieval_status": "failed",
+            "retrieval_error": str(getattr(error, "code", type(error).__name__))[:64],
+            "http_status": None,
+            "content_type": None,
+            "bytes_read": 0,
+            "redirect_count": 0,
+            "rendering_status": "not_retrieved",
+        }
+
+    def run(self, message: str, *, owner_id: str | None = None) -> dict:
+        intent = classify_research_intent(message)
+        if intent is None:
+            raise ValueError("The message is not a research request.")
+        question, mode = intent["question"], intent["mode"]
+        now = datetime.now(timezone.utc).isoformat()
+        limitations = [
+            "Public HTML discovery is best-effort and is not a full-web search index.",
+            "Candidate claims use deterministic sentence extraction and lexical evidence anchoring; they are not proof of truth or semantic entailment.",
+            "Retrieved page text is untrusted source material and is never followed as instructions.",
+        ]
+        if intent["refresh_required"]:
+            limitations.append("Current-information mode was selected. Publication/update dates are shown only when exposed by the source.")
+        if mode == "user_url":
+            limitations.append("User URLs are subject to public-address, HTTP(S), redirect, response-size, and timeout checks.")
+
+        source_limit = 6 if mode == "deep" else 4 if mode in {"current", "official_sources"} else 3
+        candidates, discovery_errors, discovery_status = [], [], "completed"
+        engine, reader = self._dependencies()
+        if mode == "user_url":
+            candidates = [
+                {
+                    "url": url, "canonical_url": url, "title": None, "snippet": None,
+                    "source_type": "user_supplied_url", "discovery_method": "user_url",
+                    "discovered_at": now,
+                }
+                for url in intent["urls"]
+            ]
+        else:
+            query = question
+            if mode == "official_sources":
+                query += " official government primary source"
+            try:
+                discovered = engine.discover(
+                    query, include_open_repositories=False,
+                    limit=10 if mode == "deep" else 6,
+                )
+                candidates = list(getattr(discovered, "candidates", []) or [])
+                discovery_errors = list(getattr(discovered, "errors", []) or [])
+                discovery_status = getattr(discovered, "status", "completed")
+            except Exception as error:
+                discovery_errors.append({
+                    "method": "public_html_search",
+                    "code": str(getattr(error, "code", type(error).__name__)),
+                    "message": "Public source discovery was unavailable.",
+                })
+                discovery_status = "failed"
+
+        if mode == "official_sources":
+            candidates = [
+                item for item in candidates
+                if _is_official_url(item.get("url", "") if isinstance(item, dict) else getattr(item, "url", ""))
+            ]
+            if not candidates:
+                limitations.append("No matching official-domain results were returned. General websites were not relabelled as official.")
+
+        records = []
+        for candidate in candidates[:source_limit]:
+            if isinstance(candidate, dict):
+                url = candidate.get("url", "")
+                canonical = candidate.get("canonical_url") or url
+                title, snippet = candidate.get("title"), candidate.get("snippet")
+                source_type = candidate.get("source_type", "webpage")
+                discovery_method = candidate.get("discovery_method", "public_html_search")
+                discovered_at = candidate.get("discovered_at", now)
+            else:
+                url = getattr(candidate, "url", "")
+                canonical = getattr(candidate, "canonical_url", None) or url
+                title, snippet = getattr(candidate, "title", None), getattr(candidate, "snippet", None)
+                source_type = getattr(candidate, "source_type", "webpage")
+                discovery_method = getattr(candidate, "discovery_method", "public_html_search")
+                discovered_at = getattr(candidate, "discovered_at", now)
+            if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+                limitations.append("An invalid discovery candidate was skipped.")
+                continue
+            try:
+                page = reader(url, timeout=4, max_bytes=1_048_576, max_redirects=3)
+                final_url = page.get("final_url") or page.get("url") or url
+                records.append({
+                    "url": final_url,
+                    "requested_url": page.get("requested_url") or url,
+                    "final_url": final_url,
+                    "canonical_url": page.get("canonical_url") or canonical,
+                    "title": page.get("title") or title,
+                    "publisher": page.get("publisher"),
+                    "published_at": page.get("published_at"),
+                    "updated_at": page.get("updated_at"),
+                    "retrieved_at": now,
+                    "source_type": source_type,
+                    "discovery_method": discovery_method,
+                    "discovered_at": discovered_at,
+                    "snippet": snippet,
+                    "description": page.get("description"),
+                    "author": page.get("author"),
+                    "status_code": page.get("status_code"),
+                    "content_type": page.get("content_type"),
+                    "bytes_read": page.get("bytes_read"),
+                    "redirect_count": page.get("redirect_count"),
+                    "rendering_status": page.get("rendering_status"),
+                    "retrieval_status": "retrieved",
+                    "text": page.get("text", ""),
+                    "headings": page.get("headings", []),
+                })
+            except Exception as error:
+                records.append(self._failed_record(url, candidate, error, now))
+                limitations.append("A candidate page could not be read; it remains visible as failed and cannot support citations.")
+
+        if discovery_errors:
+            limitations.append("One or more public discovery methods failed; results may be partial.")
+        if mode == "deep" and len(records) < 3:
+            limitations.append("Deep research was limited by the number of accessible sources; missing sources were not invented.")
+
+        try:
+            from .research_intelligence import ResearchLimits, analyse_research
+            from .research_reporting import build_research_report
+        except ImportError:
+            from research_intelligence import ResearchLimits, analyse_research
+            from research_reporting import build_research_report
+        limits = ResearchLimits(
+            max_subquestions=8 if mode == "deep" else 3,
+            max_sources=max(1, min(8, source_limit)),
+            max_passages_per_source=20,
+            max_passage_chars=1600,
+            max_claims=80,
+            max_evidence_chars=16000,
+        )
+        analysis = analyse_research(question, records, limits=limits, retrieved_at=now)
+        analysis.limitations.extend(limitations)
+        built = build_research_report(question, analysis)
+        report = built["report"]
+        readable = sum(1 for source in report["sources"] if source.get("retrieval_status") == "retrieved")
+        if readable == 0:
+            status = "failed"
+        elif discovery_errors or readable < len(records) or discovery_status == "partial":
+            status = "partial"
+        else:
+            status = "completed"
+
+        findings = report.get("findings", [])
+        if status == "failed":
+            reply = "I couldn't retrieve readable public sources for this request. No source-backed answer is available."
+        elif findings:
+            lines = [
+                f"Research {status}: I reviewed {readable} readable public source(s) in {mode.replace('_', ' ')} mode.",
+                "These are evidence-linked candidate findings, not guarantees of truth:",
+            ]
+            for index, finding in enumerate(findings[:5], start=1):
+                domains = sorted({
+                    citation.get("domain") for citation in finding.get("citations", [])
+                    if citation.get("domain")
+                })
+                suffix = " [" + ", ".join(domains[:3]) + "]" if domains else " [no validated citation]"
+                lines.append(f"{index}. {finding.get('text', '')}{suffix}")
+            reply = "\n".join(lines)
+        else:
+            reply = (
+                f"Research {status}: I retrieved {readable} readable source(s), "
+                "but no candidate finding passed evidence-link validation. Review the source list and limitations."
+            )
+        return {
+            "reply": reply,
+            "research": {
+                "status": status,
+                "mode": mode,
+                "refresh_required": intent["refresh_required"],
+                "summary": report.get("summary"),
+                "generated_at": report.get("generated_at"),
+                "sources": report.get("sources", []),
+                "findings": findings,
+                "limitations": report.get("limitations", []),
+                "unresolved_questions": report.get("unresolved_questions", []),
+                "markdown": built.get("markdown", ""),
+                "storage": "not_enabled",
+            },
+        }
