@@ -192,7 +192,7 @@ class ResearchController:
                 limitations.append("No matching official-domain results were returned. General websites were not relabelled as official.")
 
         records = []
-        budget_exhausted = False
+        budget_exhausted = time.monotonic() >= deadline
         for candidate in candidates[:source_limit]:
             if isinstance(candidate, dict):
                 url = candidate.get("url", "")
