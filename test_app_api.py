@@ -123,6 +123,8 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             owner_id = "test-owner"
             def verify_session(self, token):
                 return {"id": "test-owner"} if token == "valid" else None
+            def verify_challenge(self, challenge_id, answer):
+                return challenge_id == "test-challenge" and answer == "owner-answer"
             def logout(self, token):
                 return token == "valid"
             def create_challenge(self):
@@ -177,6 +179,37 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         handler.wfile.write.side_effect = BrokenPipeError()
 
         self.assertFalse(handler.send_json(200, {"ok": True}))
+
+    def test_maintenance_workshop_challenge_creates_separate_idle_session(self):
+        status, challenge = self.request("POST", "/maintenance/auth/challenge")
+        self.assertEqual(status, 200)
+        self.assertEqual(challenge["challenge_id"], "test-challenge")
+        self.assertEqual(challenge["challenge"], 1234)
+
+        status, rejected = self.request("POST", "/maintenance/auth/verify", {
+            "challenge_id": "test-challenge", "answer": "wrong",
+        })
+        self.assertEqual(status, 401)
+        self.assertFalse(rejected["success"])
+
+        status, session = self.request("POST", "/maintenance/auth/verify", {
+            "challenge_id": "test-challenge", "answer": "owner-answer",
+        })
+        self.assertEqual(status, 200)
+        self.assertTrue(session["success"])
+        self.assertEqual(session["expires_in"], 600)
+        token = session["access_token"]
+        self.assertIsNone(app_api.owner_auth.verify_session(token))
+        self.assertTrue(app_api.maintenance_sessions.verify(token))
+
+        status, checked = self.request("GET", "/maintenance/session", token=token)
+        self.assertEqual(status, 200)
+        self.assertTrue(checked["success"])
+
+        status, closed = self.request("POST", "/maintenance/auth/logout", token=token)
+        self.assertEqual(status, 200)
+        self.assertTrue(closed["success"])
+        self.assertIsNone(app_api.maintenance_sessions.verify(token))
 
     def test_health_reports_liveness_and_chat_readiness(self):
         status, result = self.request("GET", "/health")

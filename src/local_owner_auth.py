@@ -205,16 +205,17 @@ class LocalOwnerAuth:
             }
         return {"challenge_id": challenge_id, "challenge": number, "expires_in": 120}
 
-    def login_challenge(self, challenge_id, answer):
+    def verify_challenge(self, challenge_id, answer):
+        """Verify and consume a challenge without creating a normal owner session."""
         if not isinstance(challenge_id, str) or not isinstance(answer, str) or len(answer) > 8:
-            return None
+            return False
         raw_offset = os.environ.get("NEHA_LOGIN_OFFSET")
         if raw_offset is None:
             env_path = Path(".env")
             try:
                 for line in env_path.read_text(encoding="utf-8").splitlines():
                     if line.strip().startswith("NEHA_LOGIN_OFFSET="):
-                        raw_offset = line.split("=", 1)[1].strip().strip("\"'") 
+                        raw_offset = line.split("=", 1)[1].strip().strip(chr(34) + "'")
                         break
             except OSError:
                 pass
@@ -226,14 +227,17 @@ class LocalOwnerAuth:
             challenge = self._challenges.get(challenge_id)
             if not challenge or challenge["expires"] <= time.monotonic():
                 self._challenges.pop(challenge_id, None)
-                return None
+                return False
             challenge["attempts"] += 1
             expected = str(challenge["number"] + offset)
             valid = hmac.compare_digest(answer.strip(), expected)
             if valid or challenge["attempts"] >= 5:
                 self._challenges.pop(challenge_id, None)
-            if not valid:
-                return None
+            return valid
+
+    def login_challenge(self, challenge_id, answer):
+        if not self.verify_challenge(challenge_id, answer):
+            return None
         return self._issue_session(self.owner_id, self.session_ttl_seconds)
 
     def verify_session(self, token):

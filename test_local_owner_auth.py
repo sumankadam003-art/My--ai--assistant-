@@ -7,6 +7,10 @@ from src.local_owner_auth import LocalOwnerAuth, OwnerAccountError
 
 class LocalOwnerAuthTests(unittest.TestCase):
     def setUp(self):
+        from unittest.mock import patch
+        self.challenge_times_patch = patch("src.local_owner_auth._CHALLENGE_CREATION_TIMES", [])
+        self.challenge_times_patch.start()
+        self.addCleanup(self.challenge_times_patch.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "owner_auth.json"
         self.auth = LocalOwnerAuth(self.path, session_ttl_seconds=3600)
@@ -44,6 +48,18 @@ class LocalOwnerAuthTests(unittest.TestCase):
             ))
             self.assertTrue(self.auth.logout(token))
             self.assertIsNone(self.auth.verify_session(token))
+
+    def test_verify_challenge_consumes_challenge_without_issuing_owner_session(self):
+        import os
+        from unittest.mock import patch
+
+        self.auth.setup("govind-owner", "correct horse battery staple")
+        with patch.dict(os.environ, {"NEHA_LOGIN_OFFSET": "2003"}):
+            challenge = self.auth.create_challenge()
+            answer = str(challenge["challenge"] + 2003)
+            self.assertTrue(self.auth.verify_challenge(challenge["challenge_id"], answer))
+            self.assertEqual(self.auth._read_sessions(), {})
+            self.assertFalse(self.auth.verify_challenge(challenge["challenge_id"], answer))
 
     def test_challenge_expires_after_two_minutes(self):
         import os

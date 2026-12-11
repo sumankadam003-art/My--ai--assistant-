@@ -1,0 +1,71 @@
+import API_URL from './apiConfig';
+
+export type MaintenanceChallenge = {
+  challengeId: string;
+  challenge: string;
+  expiresIn: number;
+};
+
+export type MaintenanceSession = {
+  accessToken: string;
+  expiresIn: number;
+};
+
+export async function getMaintenanceChallenge(): Promise<MaintenanceChallenge> {
+  if (!API_URL) throw new Error('API address is not configured.');
+  const response = await fetch(API_URL + '/maintenance/auth/challenge', { method: 'POST' });
+  const data = await response.json();
+  if (!response.ok || data.success !== true || !data.challenge_id) {
+    throw new Error(data.error || 'Could not start the maintenance challenge.');
+  }
+  return {
+    challengeId: String(data.challenge_id),
+    challenge: String(data.challenge),
+    expiresIn: Number(data.expires_in || 120),
+  };
+}
+
+export async function verifyMaintenanceChallenge(
+  challengeId: string,
+  answer: string,
+): Promise<MaintenanceSession> {
+  if (!API_URL) throw new Error('API address is not configured.');
+  const response = await fetch(API_URL + '/maintenance/auth/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ challenge_id: challengeId, answer }),
+  });
+  const data = await response.json();
+  if (!response.ok || data.success !== true || !data.access_token) {
+    throw new Error(data.error || 'Challenge verification failed. Generate a fresh challenge if needed.');
+  }
+  return {
+    accessToken: String(data.access_token),
+    expiresIn: Number(data.expires_in || 600),
+  };
+}
+
+export async function touchMaintenanceSession(accessToken: string): Promise<boolean | null> {
+  if (!API_URL || !accessToken) return null;
+  try {
+    const response = await fetch(API_URL + '/maintenance/session', {
+      headers: { Authorization: 'Bearer ' + accessToken },
+    });
+    if (response.status === 401) return false;
+    return response.ok ? true : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function closeMaintenanceSession(accessToken: string): Promise<void> {
+  if (!API_URL || !accessToken) return;
+  try {
+    await fetch(API_URL + '/maintenance/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + accessToken },
+    });
+  } catch {
+    // The server also drops this in-memory session when it restarts.
+  }
+}

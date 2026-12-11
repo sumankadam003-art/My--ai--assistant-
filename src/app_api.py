@@ -23,6 +23,7 @@ try:
     from .control_plane.authorization import CentralAuthorizationService, CapabilityAuthorizationError
     from .control_plane.execution import CentralExecutionEngine
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
+    from .maintenance_session import MaintenanceSessionStore
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
     from .control_plane.execution_journal import PersistentExecutionJournal
@@ -43,6 +44,7 @@ except ImportError:
     from control_plane.authorization import CentralAuthorizationService, CapabilityAuthorizationError
     from control_plane.execution import CentralExecutionEngine
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
+    from maintenance_session import MaintenanceSessionStore
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
     from control_plane.execution_journal import PersistentExecutionJournal
@@ -54,6 +56,7 @@ HOST = os.getenv("NEHA_API_HOST", "127.0.0.1")
 PORT = 8765
 gateway = NehaGateway()
 owner_auth = LocalOwnerAuth(session_ttl_seconds=3600)
+maintenance_sessions = MaintenanceSessionStore(idle_timeout_seconds=600)
 
 
 def _connector_permission_allowed(actor, permission):
@@ -506,6 +509,16 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
         self.send_json(200, {"ok": True})
 
     def do_GET(self):
+        if self.path == "/maintenance/session":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            self.send_json(200, {
+                "success": True,
+                "expires_in": maintenance_sessions.idle_timeout_seconds,
+            })
+            return
         if self.path == "/chat/history":
             try:
                 owner_auth.verify_session(self.access_token())
@@ -596,6 +609,32 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         request_started = time.perf_counter()
+        if self.path == "/maintenance/auth/challenge":
+            try:
+                self.send_json(200, {"success": True, **owner_auth.create_challenge()})
+            except OwnerAccountError:
+                self.send_json(503, {"success": False, "error": "Owner challenge is not configured"})
+            return
+        if self.path == "/maintenance/auth/verify":
+            try:
+                payload = self.read_payload()
+                valid = owner_auth.verify_challenge(
+                    payload.get("challenge_id"), payload.get("answer"),
+                )
+                if not valid:
+                    self.send_json(401, {"success": False, "error": "Invalid or expired challenge"})
+                    return
+                session = maintenance_sessions.issue(owner_auth.owner_id)
+                self.send_json(200, {"success": True, **session})
+            except OwnerAccountError:
+                self.send_json(503, {"success": False, "error": "Owner challenge is not configured"})
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                self.send_json(400, {"success": False, "error": "Invalid maintenance challenge request"})
+            return
+        if self.path == "/maintenance/auth/logout":
+            revoked = maintenance_sessions.revoke(self.access_token())
+            self.send_json(200 if revoked else 401, {"success": bool(revoked)})
+            return
         if self.path == "/auth/challenge":
             try:
                 self.send_json(200, {"success": True, **owner_auth.create_challenge()})

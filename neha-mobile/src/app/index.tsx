@@ -597,7 +597,7 @@ export default function HomeScreen() {
           <Text style={s.section}>SYSTEM MODULES</Text>
           <View style={s.grid}>
             {[
-              ['⌘', 'CHAT', 'Conversation'],
+              ['⚙', 'SYSTEM MAINTENANCE', 'Maintenance workshop'],
               ['◉', 'STUDY', 'Learning mode'],
               ['⌕', 'SEARCH', 'Web research'],
               ['▤', 'MEMORY', 'Past context'],
@@ -608,6 +608,10 @@ export default function HomeScreen() {
                 key={title}
                 style={s.module}
                 onPress={() => {
+                  if (title === 'SYSTEM MAINTENANCE') {
+                    router.push('/maintenance');
+                    return;
+                  }
                   if (title === 'SEARCH') {
                     setInput(current => current.trim() ? current : 'Research: ');
                     setMode('RESEARCH');
