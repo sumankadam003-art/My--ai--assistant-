@@ -1028,23 +1028,74 @@ def build_research_reasoning_request(
 def validate_citations(
     cited_passage_ids: Iterable[str],
     passages: Iterable[EvidencePassage],
+    *,
+    sources: Iterable[ResearchSource] | None = None,
+    claims: Iterable[ExtractedClaim] | None = None,
 ) -> dict[str, Any]:
-    """Validate that every returned citation points to a passage in this analysis."""
-    valid: set[str] = set()
-    for index, item in enumerate(passages):
-        if index >= DEFAULT_MAX_SOURCES * DEFAULT_MAX_PASSAGES_PER_SOURCE:
-            break
-        if isinstance(item, EvidencePassage) and isinstance(item.passage_id, str) and item.passage_id:
-            valid.add(item.passage_id)
+    """Validate passage IDs, and optionally their source and claim provenance.
+
+    Legacy callers may omit sources/claims for identifier-only validation. Strict
+    callers should supply both so citations are checked against an identifiable
+    HTTP source and a claim that the passage actually supports.
+    """
     if isinstance(cited_passage_ids, (str, bytes)):
         raise ResearchIntelligenceError("Citation IDs must be a list of IDs.", "invalid_citations")
     try:
-        iterator = iter(cited_passage_ids)
+        citation_iterator = iter(cited_passage_ids)
     except TypeError:
         raise ResearchIntelligenceError("Citation IDs must be iterable.", "invalid_citations") from None
+
+    passage_list = []
+    for index, passage in enumerate(passages):
+        if index >= DEFAULT_MAX_SOURCES * DEFAULT_MAX_PASSAGES_PER_SOURCE:
+            break
+        passage_list.append(passage)
+
+    strict = sources is not None or claims is not None
+    if strict:
+        source_list = []
+        if sources is not None:
+            for index, source in enumerate(sources):
+                if index >= DEFAULT_MAX_SOURCES * 2:
+                    break
+                source_list.append(source)
+        if claims is not None:
+            claim_list = []
+            for index, claim in enumerate(claims):
+                if index >= DEFAULT_MAX_CLAIMS * 5:
+                    break
+                claim_list.append(claim)
+            valid_claims, _ = validate_claim_evidence(
+                claim_list, passage_list, source_list, max_claims=DEFAULT_MAX_CLAIMS,
+            )
+            valid = {
+                passage_id
+                for claim in valid_claims
+                for passage_id in claim.evidence_passage_ids
+            }
+        else:
+            source_ids = {
+                item.source_id for item in source_list
+                if isinstance(item, ResearchSource)
+                and _valid_http_url(item.url)
+                and _valid_http_url(item.canonical_url)
+            }
+            valid = {
+                item.passage_id for item in passage_list
+                if isinstance(item, EvidencePassage)
+                and item.source_id in source_ids
+                and isinstance(item.passage_id, str)
+            }
+    else:
+        valid = {
+            item.passage_id for item in passage_list
+            if isinstance(item, EvidencePassage)
+            and isinstance(item.passage_id, str) and item.passage_id
+        }
+
     accepted = []
     rejected = []
-    for index, item in enumerate(iterator):
+    for index, item in enumerate(citation_iterator):
         if index >= MAX_CITATION_IDS_TO_VALIDATE:
             rejected.append("citation_scan_limit_reached")
             break
@@ -1053,7 +1104,13 @@ def validate_citations(
                 accepted.append(item)
         else:
             rejected.append(str(item)[:200])
-    return {"valid": not rejected, "accepted": accepted, "rejected": rejected}
+    return {
+        "valid": not rejected,
+        "accepted": accepted,
+        "rejected": rejected,
+        "validation_mode": "source_and_claim_provenance" if strict and claims is not None
+        else "source_provenance" if strict else "passage_id_only",
+    }
 
 
 def analyse_research(
