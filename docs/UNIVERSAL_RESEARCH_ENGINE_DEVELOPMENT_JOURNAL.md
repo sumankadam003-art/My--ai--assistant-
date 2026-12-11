@@ -250,4 +250,4 @@ Audited `src/source_discovery.py` and `tests/test_source_discovery.py` on `work/
 - Feed and sitemap parsers skip unsafe URLs before consuming the valid-result limit.
 - Added deterministic regression tests for these cases.
 
-The public HTML search adapters remain best-effort and were not tested against live websites. No paid search API, browser execution, whole-web crawl, or guaranteed source coverage was introduced. Final CI verification is pending.
+The public HTML search adapters remain best-effort and were not tested against live websites. No paid search API, browser execution, whole-web crawl, or guaranteed source coverage was introduced. GitHub Actions run **#822** passed on commit `a200f524b3c6641593c4c1f6b2ac5a26e8a884b6`: backend syntax and regression tests, Toolbox pytest, mobile TypeScript/Expo/Android validation, and repository secret-file guard all passed. No real-world website tests were run, as planned.
