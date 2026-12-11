@@ -55,6 +55,20 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - [x] Add deterministic Phase 5 tests and register them in backend CI.
 - [x] Full backend syntax/regression, Toolbox pytest, mobile TypeScript/Expo, and repository secret-file CI passed in GitHub Actions run #790 on `47aa42bb8af95ace28849261bdd6830be0224b29`.
 
+
+### Phase 5 — post-implementation hardening audit
+
+- [x] Reject booleans masquerading as integer configuration/limit values.
+- [x] Bound aggregate PDF page text per source, not only each individual page; reject invalid page numbers and use a safe sequential locator.
+- [x] Detect common negative contractions in the conservative contradiction heuristic (for example, “doesn't” and “isn't”).
+- [x] Reject scalar/non-iterable citation inputs and cap citation-ID iteration to prevent unbounded generators.
+- [x] Validate research URLs including malformed ports and whitespace; validate relevance questions and freshness reference dates.
+- [x] Measure reasoning evidence blocks using serialized JSON character length and continue past an oversized block rather than prematurely stopping the evidence scan.
+- [x] Add regression coverage for the above edge cases.
+- [ ] Obtain a full passing GitHub Actions run for the post-audit hardening commit before calling this follow-up verified.
+
+The owner’s existing permission for Neha to share personal information with configured external AI providers is unchanged by this follow-up. No ordinary-chat provider routing, memory-sharing behavior, or permission settings were modified.
+
 ## Phase 6 — Research Memory and Reporting
 
 - [x] Add dedicated Supabase research storage separate from personal memory.
