@@ -33,7 +33,7 @@ def sample_payload():
         "passages": [{
             "passage_id": "pass-1", "source_id": "src-1",
             "text": "The sample result is 42.", "locator": "paragraph 1",
-            "start_offset": 0, "end_offset": 25,
+            "start_offset": 0, "end_offset": 24,
         }],
         "claims": [{
             "claim_id": "claim-1", "text": "The sample result is 42.",
