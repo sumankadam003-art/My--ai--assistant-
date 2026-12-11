@@ -850,6 +850,7 @@ class SourceDiscoveryEngine:
         visited: set[str] = set()
         queue: list[tuple[str, int]] = [(sitemap_url, 0)]
         files_fetched = 0
+        traversal_truncated = False
         while queue and len(results) < count and files_fetched < self.config.max_sitemap_files:
             files_fetched += 1
             current, depth = queue.pop(0)
@@ -889,10 +890,12 @@ class SourceDiscoveryEngine:
                 if len(results) >= count:
                     break
             if depth < self.config.max_sitemap_depth:
-                remaining_files = self.config.max_sitemap_files - files_fetched - len(queue)
-                if remaining_files > 0:
-                    queue.extend((item, depth + 1) for item in nested[:remaining_files])
-        if queue and files_fetched >= self.config.max_sitemap_files:
+                for item in nested:
+                    if len(visited) + len(queue) >= self.config.max_sitemap_files:
+                        traversal_truncated = True
+                        break
+                    queue.append((item, depth + 1))
+        if (queue or traversal_truncated) and files_fetched >= self.config.max_sitemap_files:
             raise DiscoveryError(
                 "The sitemap traversal reached its configured file limit.",
                 "sitemap_limit_reached",
