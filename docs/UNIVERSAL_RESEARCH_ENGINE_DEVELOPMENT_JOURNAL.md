@@ -342,3 +342,15 @@ Completed the full Evidence Collection section in one implementation sequence on
 - Research persistence remains disabled by default. The existing Supabase migration has not been applied; no live Supabase write was performed. Public HTML search remains best-effort, not a full-web index.
 - Final GitHub Actions run #880 passed on implementation commit `f6f34d5f2f33c7c3416071452472df8798ac1219`: 513 backend regression tests passed, 86 Toolbox pytest tests passed, mobile TypeScript/Expo/Android validation passed, and repository secret-file guard passed.
 - The first CI run exposed three intent-classification defects (official-source requests were not recognized, and casual 'How are you today?' was incorrectly treated as current research). These were corrected; the final full run passed.
+
+
+## Section 8 — Security, Testing and Reliability (2026-12-11)
+
+- Added a configurable, bounded 30-second cooperative research retrieval budget. The default discovery timeout is reduced to the remaining budget, each page timeout is clamped to the remaining time, additional source retrieval stops after exhaustion, and the report records the limitation.
+- Added tests/test_research_security.py for hostile source-instruction isolation, research payload privacy exclusions, validated-IP HTTPS connection pinning/TLS hostname preservation, invalid budget configuration, total retrieval-budget exhaustion, and failed-page provenance.
+- Added an authenticated research /chat API regression to test_app_api_security.py; unauthenticated research requests remain rejected.
+- Registered the security suite in .github/workflows/neha-ci.yml.
+- Existing coverage continues to exercise private-address rejection, redirect validation and loops, response limits, timeouts, feed/sitemap parsing and retrieval, citation provenance, owner-scoped research storage, ActionBrain routing isolation, and Toolbox regression.
+- Full GitHub Actions run #886 passed on commit f19ec745c551aabeb331497cb870304cfee81d08: 519 backend tests, 86 Toolbox tests, mobile TypeScript/Expo/Android checks, and repository secret-file guard.
+- The retrieval budget is cooperative, not a hard real-time guarantee: Python's standard blocking DNS resolver cannot be portably interrupted. CI uses deterministic fixtures; live website retrieval, live Supabase persistence, and actual Android runtime testing remain outside this verification.
+- No changes were made to provider routing/sharing permissions, chat-memory behavior, owner authentication policy, action authorization, or device-action execution.
