@@ -131,6 +131,10 @@ def build_research_report(
         if (
             not isinstance(passage_id, str) or not passage_id
             or not isinstance(source_id, str) or source_id not in source_by_id
+            or (
+                isinstance(source_by_id.get(source_id, {}).get("retrieval_status"), str)
+                and source_by_id[source_id]["retrieval_status"] in {"failed", "blocked", "unsupported"}
+            )
             or not isinstance(text, str) or not text.strip() or len(text) > 4000
             or not isinstance(locator, str) or not locator.strip() or len(locator) > 300
             or isinstance(item.get("start_offset"), bool)
