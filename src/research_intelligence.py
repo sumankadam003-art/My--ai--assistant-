@@ -139,6 +139,21 @@ class ResearchSource:
     source_kind: str
     retrieval_status: str = "retrieved"
     is_primary_source: bool | None = None
+    requested_url: str | None = None
+    final_url: str | None = None
+    source_type: str | None = None
+    discovery_method: str | None = None
+    discovered_at: str | None = None
+    snippet: str | None = None
+    description: str | None = None
+    author: str | None = None
+    http_status: int | None = None
+    content_type: str | None = None
+    bytes_read: int | None = None
+    redirect_count: int | None = None
+    rendering_status: str | None = None
+    retrieval_error: str | None = None
+    relevance_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -299,13 +314,82 @@ def _split_passages(text: str, max_chars: int) -> list[tuple[str, int, int]]:
     return output
 
 
+def _safe_source_metadata(record: dict[str, Any]) -> dict[str, Any]:
+    """Copy bounded, typed discovery/retrieval metadata without trusting raw errors."""
+    def optional_text(*names: str, limit: int = 500) -> str | None:
+        for name in names:
+            value = _clean_text(record.get(name), limit)
+            if value:
+                return value
+        return None
+
+    status = optional_text("retrieval_status", limit=32)
+    if status not in {"retrieved", "partial", "failed", "blocked", "unsupported"}:
+        status = None
+    error = optional_text("error_code", "retrieval_error_code", limit=64)
+    if error and not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", error):
+        error = None
+
+    def optional_nonnegative_int(name: str, maximum: int) -> int | None:
+        value = record.get(name)
+        if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= maximum:
+            return value
+        return None
+
+    score = record.get("relevance_score")
+    if isinstance(score, bool) or not isinstance(score, (int, float)):
+        score = None
+    elif not (-1_000_000 <= score <= 1_000_000):
+        score = None
+    else:
+        score = float(score)
+
+    return {
+        "retrieval_status": status,
+        "source_type": optional_text("source_type", "source_kind", limit=64),
+        "discovery_method": optional_text("discovery_method", limit=80),
+        "discovered_at": optional_text("discovered_at", limit=100),
+        "snippet": optional_text("snippet", limit=1200),
+        "description": optional_text("description", limit=1200),
+        "author": optional_text("author", limit=300),
+        "http_status": optional_nonnegative_int("status_code", 599),
+        "content_type": optional_text("content_type", limit=200),
+        "bytes_read": optional_nonnegative_int("bytes_read", 5 * 1024 * 1024),
+        "redirect_count": optional_nonnegative_int("redirect_count", 10),
+        "rendering_status": optional_text("rendering_status", limit=64),
+        "retrieval_error": error,
+        "relevance_score": score,
+    }
+
+
+def _source_record_quality(record: dict[str, Any]) -> tuple[int, int, int]:
+    """Prefer successful, text-bearing duplicates with richer observable metadata."""
+    has_text = bool(_source_text_records(record))
+    status = record.get("retrieval_status")
+    successful = has_text or status == "retrieved"
+    metadata_count = sum(
+        bool(record.get(key))
+        for key in (
+            "title", "publisher", "published_at", "updated_at", "retrieved_at",
+            "source_type", "discovery_method", "discovered_at", "content_type",
+            "status_code", "bytes_read",
+        )
+    )
+    return (int(successful), int(has_text), metadata_count)
+
+
 def prepare_evidence(
     source_records: Iterable[dict[str, Any]],
     *,
     limits: ResearchLimits | None = None,
     retrieved_at: str | None = None,
 ) -> tuple[list[ResearchSource], list[EvidencePassage], list[str]]:
-    """Normalize bounded HTML/PDF reader records into traceable source passages."""
+    """Normalize bounded retrieval records, retaining provenance and failures.
+
+    The legacy url field remains the final/read URL. requested_url and final_url
+    preserve the original request and redirect destination separately.
+    Unreadable but identifiable sources remain in the source ledger with no passages.
+    """
     limits = limits or ResearchLimits()
     sources: list[ResearchSource] = []
     passages: list[EvidencePassage] = []
@@ -323,45 +407,83 @@ def prepare_evidence(
             limitations.append(f"Only the first {limits.max_sources} sources were processed.")
             break
         records.append(record)
-    seen_urls = set()
+
+    # Choose the best duplicate before processing, so an early failed fetch cannot
+    # hide a later successful retrieval for the same canonical URL.
+    deduplicated: dict[str, dict[str, Any]] = {}
     for record in records:
         if not isinstance(record, dict):
             limitations.append("A malformed source record was skipped.")
             continue
-        url = record.get("final_url") or record.get("url")
-        canonical = record.get("canonical_url") or url
-        if not _valid_http_url(url) or not _valid_http_url(canonical):
+        final_url = record.get("final_url") or record.get("url")
+        canonical = record.get("canonical_url") or final_url
+        if not _valid_http_url(final_url) or not _valid_http_url(canonical):
             limitations.append("A source with an invalid HTTP(S) URL was skipped.")
             continue
-        canonical_key = _normalise(canonical)
-        if canonical_key in seen_urls:
+        key = _normalise(canonical)
+        current = deduplicated.get(key)
+        if current is None:
+            deduplicated[key] = record
             continue
-        seen_urls.add(canonical_key)
+        if _source_record_quality(record) > _source_record_quality(current):
+            preferred, fallback = record, current
+        else:
+            preferred, fallback = current, record
+        merged = dict(fallback)
+        merged.update(preferred)
+        for field_name in (
+            "title", "publisher", "published_at", "updated_at", "retrieved_at",
+            "source_type", "discovery_method", "discovered_at", "snippet",
+            "description", "author", "content_type", "status_code", "bytes_read",
+            "redirect_count", "rendering_status", "is_primary_source",
+        ):
+            if not merged.get(field_name) and fallback.get(field_name):
+                merged[field_name] = fallback[field_name]
+        deduplicated[key] = merged
+
+    for record in deduplicated.values():
+        final_url = record.get("final_url") or record.get("url")
+        canonical = record.get("canonical_url") or final_url
+        requested_url = record.get("requested_url") or record.get("original_url") or record.get("url") or final_url
+        if not _valid_http_url(requested_url):
+            requested_url = final_url
         text_records = _source_text_records(record)
-        if not text_records:
-            limitations.append(f"A source without extractable text was skipped: {url}")
-            continue
         combined = "\n".join(value for _, value in text_records)
-        content_hash = _hash(combined)
+        content_hash = _hash(combined) if combined else ""
         source_id = "src_" + _hash(canonical + "\n" + content_hash)[:20]
         domain = _domain(canonical)
         if not domain:
             limitations.append("A source without a usable domain was skipped.")
             continue
+        metadata = _safe_source_metadata(record)
+        retrieval_status = metadata["retrieval_status"] or ("retrieved" if text_records else "failed")
+        if not text_records:
+            limitations.append(
+                f"A source has no extractable text ({metadata['retrieval_error'] or retrieval_status}): {final_url}"
+            )
         source = ResearchSource(
             source_id=source_id,
-            url=url,
+            url=final_url,
             canonical_url=canonical,
             title=_clean_text(record.get("title"), 500) or None,
             publisher=_clean_text(record.get("publisher"), 300) or None,
             domain=domain,
             published_at=_clean_text(record.get("published_at"), 100) or None,
             updated_at=_clean_text(record.get("updated_at"), 100) or None,
-            retrieved_at=_clean_text(record.get("retrieved_at"), 100) or retrieved_at,
+            retrieved_at=_clean_text(record.get("retrieved_at"), 100) or _clean_text(retrieved_at, 100) or None,
             content_hash=content_hash,
-            source_kind="pdf" if any(label.startswith("PDF page") for label, _ in text_records) else "html",
-            retrieval_status="retrieved",
+            source_kind=(
+                "pdf" if any(label.startswith("PDF page") for label, _ in text_records)
+                else metadata["source_type"] or (
+                    "html" if (metadata["content_type"] or "").lower().split(";", 1)[0] in {"text/html", "application/xhtml+xml"}
+                    else "unknown"
+                )
+            ),
+            retrieval_status=retrieval_status,
             is_primary_source=record.get("is_primary_source") if isinstance(record.get("is_primary_source"), bool) else None,
+            requested_url=requested_url,
+            final_url=final_url,
+            **metadata,
         )
         sources.append(source)
         count = 0
