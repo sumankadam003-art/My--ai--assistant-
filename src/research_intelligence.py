@@ -475,10 +475,11 @@ def prepare_evidence(
             content_hash=content_hash,
             source_kind=(
                 "pdf" if any(label.startswith("PDF page") for label, _ in text_records)
-                else metadata["source_type"] or (
-                    "html" if (metadata["content_type"] or "").lower().split(";", 1)[0] in {"text/html", "application/xhtml+xml"}
-                    else "unknown"
+                else "html" if text_records or (
+                    (metadata["content_type"] or "").lower().split(";", 1)[0]
+                    in {"text/html", "application/xhtml+xml"}
                 )
+                else "unknown"
             ),
             is_primary_source=record.get("is_primary_source") if isinstance(record.get("is_primary_source"), bool) else None,
             requested_url=requested_url,
