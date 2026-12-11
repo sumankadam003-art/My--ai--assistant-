@@ -239,6 +239,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 
 def _request_once(url: str, timeout: float, max_bytes: int, *, deadline: float | None = None):
     normalized, scheme, host, port, target = _validate_url(url)
+    _remaining_timeout(timeout, deadline)
     addresses = _resolve_public_addresses(host, port)
     _remaining_timeout(timeout, deadline)
     last_error = None
