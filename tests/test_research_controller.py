@@ -3,6 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from research_controller import ResearchController, classify_research_intent
+from research_planner import ResearchPlanner
 
 
 class FakeDiscovery:
@@ -90,7 +91,7 @@ class ResearchControllerTests(unittest.TestCase):
     def test_deep_research_executes_each_planned_query_and_deduplicates_sources(self):
         discovery = FakeDiscovery([self._candidate()])
         result = ResearchController(
-            discovery_engine=discovery, page_reader=self._reader,
+            discovery_engine=discovery, page_reader=self._reader, planner=ResearchPlanner(),
         ).run("Do deep research on an example policy")
 
         self.assertEqual(len(discovery.calls), 3)
