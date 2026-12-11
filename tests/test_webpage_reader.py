@@ -215,5 +215,20 @@ class WebpageSafetyTests(unittest.TestCase):
         self.assertEqual(page["links"], [{"text": "Good", "url": "https://example.org/good"}])
 
 
+class RetrievalProvenanceTests(unittest.TestCase):
+    def test_original_requested_url_is_retained_after_redirect(self):
+        html = "<html><body><p>The final page has readable text.</p></body></html>"
+        final = fake_page(html, url="https://example.com/final")
+        with patch.object(
+            webpage_reader, "_request_once",
+            side_effect=[{"redirect": "https://example.com/final"}, final],
+        ):
+            page = webpage_reader.read_webpage("https://example.com/original")
+        self.assertEqual(page["requested_url"], "https://example.com/original")
+        self.assertEqual(page["final_url"], "https://example.com/final")
+        self.assertEqual(page["url"], "https://example.com/final")
+        self.assertEqual(page["redirect_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
