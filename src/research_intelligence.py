@@ -258,7 +258,7 @@ def _source_text_records(source: dict[str, Any]) -> list[tuple[str, str]]:
                 raw_page = item.get("page")
                 page_number = (
                     raw_page if isinstance(raw_page, int) and not isinstance(raw_page, bool)
-                    and raw_page > 0 else index
+                    and 1 <= raw_page <= 40 else index
                 )
             else:
                 text, page_number = _clean_text(item, remaining), index
