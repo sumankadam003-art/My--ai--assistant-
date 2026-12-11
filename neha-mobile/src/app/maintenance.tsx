@@ -122,7 +122,7 @@ export default function MaintenanceScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar barStyle="light-content" backgroundColor="#05080D" />
+      <StatusBar barStyle="light-content" />
       <View style={styles.header}>
         <TouchableOpacity onPress={leaveWorkshop} style={styles.backButton}>
           <Text style={styles.backText}>‹</Text>
