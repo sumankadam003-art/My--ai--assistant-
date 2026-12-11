@@ -286,6 +286,7 @@ def build_research_report(
                 "updated_at": item.get("updated_at"),
                 "retrieved_at": item.get("retrieved_at"),
                 "retrieval_status": item.get("retrieval_status"),
+                "source_kind": item.get("source_kind"),
                 "source_type": item.get("source_type"),
                 "discovery_method": item.get("discovery_method"),
                 "http_status": item.get("http_status"),
