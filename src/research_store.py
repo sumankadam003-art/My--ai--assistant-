@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import math
 import uuid
+from urllib.parse import urlsplit
 from typing import Any
 
 import httpx
@@ -200,6 +202,62 @@ class ResearchStore:
             for item in items:
                 if not isinstance(item, dict) or set(item) - allowed_fields:
                     raise ResearchStoreError(f"Research {key} contains unsupported fields.", "invalid_record")
+        for source in clean.get("sources", []):
+            if not isinstance(source.get("source_id"), str) or not source["source_id"] or len(source["source_id"]) > 64:
+                raise ResearchStoreError("Research source identity is invalid.", "invalid_record")
+            for field_name in ("url", "canonical_url", "requested_url", "final_url"):
+                value = source.get(field_name)
+                if value is None and field_name in {"requested_url", "final_url"}:
+                    continue
+                if not isinstance(value, str) or len(value) > 4096:
+                    raise ResearchStoreError("Research source URL metadata is invalid.", "invalid_record")
+                try:
+                    parts = urlsplit(value)
+                    port = parts.port
+                    valid_url = (
+                        parts.scheme.lower() in {"http", "https"}
+                        and bool(parts.hostname)
+                        and parts.username is None and parts.password is None
+                        and (port is None or 1 <= port <= 65535)
+                        and not any(char.isspace() or ord(char) < 32 for char in value)
+                    )
+                except ValueError:
+                    valid_url = False
+                if not valid_url:
+                    raise ResearchStoreError("Research source URL metadata is invalid.", "invalid_record")
+            string_limits = {
+                "title": 500, "publisher": 300, "domain": 253,
+                "published_at": 100, "updated_at": 100, "retrieved_at": 100,
+                "content_hash": 64, "source_kind": 64, "source_type": 64,
+                "discovery_method": 80, "discovered_at": 100, "snippet": 1200,
+                "description": 1200, "author": 300, "content_type": 200,
+                "rendering_status": 64, "retrieval_error": 64,
+            }
+            for field_name, maximum in string_limits.items():
+                value = source.get(field_name)
+                if value is not None and (
+                    not isinstance(value, str) or len(value) > maximum
+                ):
+                    raise ResearchStoreError("Research source metadata exceeds its allowed type or length.", "invalid_record")
+            if source.get("retrieval_status", "retrieved") not in {
+                "retrieved", "partial", "failed", "blocked", "unsupported"
+            }:
+                raise ResearchStoreError("Research source retrieval status is invalid.", "invalid_record")
+            if "is_primary_source" in source and source["is_primary_source"] is not None and not isinstance(source["is_primary_source"], bool):
+                raise ResearchStoreError("Research primary-source flag is invalid.", "invalid_record")
+            for field_name, maximum in (("http_status", 599), ("bytes_read", 5 * 1024 * 1024), ("redirect_count", 10)):
+                value = source.get(field_name)
+                if value is not None and (
+                    isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= maximum
+                ):
+                    raise ResearchStoreError("Research source retrieval counts are invalid.", "invalid_record")
+            score = source.get("relevance_score")
+            if score is not None and (
+                isinstance(score, bool) or not isinstance(score, (int, float))
+                or not math.isfinite(score) or not -1_000_000 <= score <= 1_000_000
+            ):
+                raise ResearchStoreError("Research source relevance metadata is invalid.", "invalid_record")
+
         for key, maximum in (("subquestions", 8), ("limitations", 100), ("conclusions", 100)):
             if key not in clean:
                 continue
