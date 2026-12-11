@@ -31,6 +31,12 @@ class ResearchIntentTests(unittest.TestCase):
     def test_deep_research(self):
         self.assertEqual(classify_research_intent("Do deep research on solar energy")["mode"], "deep")
 
+    def test_repeated_deep_research_prefixes_are_removed(self):
+        result = classify_research_intent(
+            "Do deep research on Do deep research on solar energy"
+        )
+        self.assertEqual(result["question"], "solar energy")
+
     def test_official_sources(self):
         self.assertEqual(classify_research_intent("Find official government sources about PMAY")["mode"], "official_sources")
 
@@ -109,6 +115,39 @@ class ResearchControllerTests(unittest.TestCase):
         )
         self.assertEqual(result["research"]["status"], "failed")
         self.assertFalse(result["research"]["findings"])
+
+    def test_scholarly_abstract_remains_limited_partial_evidence(self):
+        candidate = SimpleNamespace(
+            url="https://doi.org/10.1234/renewables",
+            canonical_url="https://doi.org/10.1234/renewables",
+            title="Renewable energy employment in India",
+            snippet=(
+                "This study examines renewable energy employment in India. "
+                "The analysis discusses job creation in solar and wind sectors."
+            ),
+            source_type="scholarly_metadata",
+            discovery_method="crossref_public_api",
+            discovered_at="2026-12-11T00:00:00+00:00",
+            published_at="2026-05-01",
+        )
+        discovery = FakeDiscovery([candidate])
+
+        def fail_reader(*args, **kwargs):
+            raise RuntimeError("publisher page unavailable")
+
+        result = ResearchController(
+            discovery_engine=discovery,
+            page_reader=fail_reader,
+            planner=ResearchPlanner(),
+        ).run("Research: renewable energy employment in India")
+
+        self.assertEqual(result["research"]["status"], "partial")
+        self.assertEqual(len(result["research"]["sources"]), 1)
+        source = result["research"]["sources"][0]
+        self.assertEqual(source["retrieval_status"], "partial")
+        self.assertEqual(source["source_kind"], "metadata")
+        self.assertEqual(source["rendering_status"], "metadata_abstract")
+        self.assertTrue(any("full paper was not retrieved" in item for item in result["research"]["limitations"]))
 
 
 if __name__ == "__main__":
