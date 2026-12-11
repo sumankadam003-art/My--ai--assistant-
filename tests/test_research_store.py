@@ -196,5 +196,56 @@ class ResearchReportingTests(unittest.TestCase):
             build_research_report("Q", sample_payload(), summary={"private": "object"})
 
 
+    def test_report_rejects_claim_link_to_unrelated_passage(self):
+        analysis = sample_payload()
+        analysis["claims"][0]["text"] = "The national team won the championship in 2025."
+        built = build_research_report("Q", analysis)
+        finding = built["report"]["findings"][0]
+        self.assertEqual(finding["citations"], [])
+        self.assertEqual(finding["citation_status"], "no_validated_citation")
+        self.assertEqual(finding["assessment"], "unsupported")
+
+    def test_report_rejects_source_domain_mismatch(self):
+        analysis = sample_payload()
+        analysis["sources"][0]["domain"] = "not-example.org"
+        built = build_research_report("Q", analysis)
+        finding = built["report"]["findings"][0]
+        self.assertEqual(finding["citations"], [])
+        self.assertEqual(finding["citation_status"], "no_validated_citation")
+
+    def test_report_rejects_ambiguous_duplicate_passage_ids(self):
+        analysis = sample_payload()
+        analysis["passages"].append({
+            "passage_id": "pass-1", "source_id": "src-1",
+            "text": "Completely different and unrelated passage content.",
+            "locator": "paragraph 2",
+        })
+        built = build_research_report("Q", analysis)
+        self.assertEqual(built["report"]["findings"][0]["citations"], [])
+
+    def test_report_marks_partially_invalid_citation_list(self):
+        analysis = sample_payload()
+        analysis["claims"][0]["evidence_passage_ids"] = ["pass-1", "fabricated"]
+        built = build_research_report("Q", analysis)
+        finding = built["report"]["findings"][0]
+        self.assertEqual(len(finding["citations"]), 1)
+        self.assertEqual(finding["rejected_citation_count"], 1)
+        self.assertEqual(finding["citation_status"], "partially_cited")
+
+    def test_report_rejects_malformed_port_and_whitespace_source_urls(self):
+        for url in ("https://example.org:bad/path", "https://example.org/a b"):
+            with self.subTest(url=url):
+                analysis = sample_payload()
+                analysis["sources"][0]["url"] = url
+                built = build_research_report("Q", analysis)
+                self.assertEqual(built["report"]["findings"][0]["citations"], [])
+
+    def test_report_rejects_oversized_evidence_collections(self):
+        analysis = sample_payload()
+        analysis["passages"] = analysis["passages"] * 641
+        with self.assertRaises(ResearchReportingError):
+            build_research_report("Q", analysis)
+
+
 if __name__ == "__main__":
     unittest.main()
