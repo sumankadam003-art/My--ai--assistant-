@@ -29,6 +29,17 @@ def sample_payload():
             "source_id": "src-1", "url": "https://example.org/a",
             "canonical_url": "https://example.org/a", "title": "Example",
             "domain": "example.org",
+            "requested_url": "https://example.org/start",
+            "final_url": "https://example.org/a",
+            "canonical_url": "https://example.org/a",
+            "retrieval_status": "retrieved",
+            "source_type": "html",
+            "discovery_method": "public_html_search",
+            "http_status": 200,
+            "content_type": "text/html",
+            "bytes_read": 2048,
+            "redirect_count": 1,
+            "rendering_status": "static_html",
         }],
         "passages": [{
             "passage_id": "pass-1", "source_id": "src-1",
@@ -222,6 +233,25 @@ class ResearchReportingTests(unittest.TestCase):
         })
         built = build_research_report("Q", analysis)
         self.assertEqual(built["report"]["findings"][0]["citations"], [])
+
+    def test_report_preserves_source_retrieval_and_discovery_metadata(self):
+        built = build_research_report("Q", sample_payload())
+        source = built["report"]["sources"][0]
+        self.assertEqual(source["requested_url"], "https://example.org/start")
+        self.assertEqual(source["final_url"], "https://example.org/a")
+        self.assertEqual(source["canonical_url"], "https://example.org/a")
+        self.assertEqual(source["discovery_method"], "public_html_search")
+        self.assertEqual(source["http_status"], 200)
+        self.assertEqual(source["redirect_count"], 1)
+
+    def test_report_retains_failed_source_but_never_cites_it(self):
+        analysis = sample_payload()
+        analysis["sources"][0]["retrieval_status"] = "failed"
+        built = build_research_report("Q", analysis)
+        self.assertEqual(len(built["report"]["sources"]), 1)
+        self.assertEqual(built["report"]["sources"][0]["retrieval_status"], "failed")
+        self.assertEqual(built["report"]["findings"][0]["citations"], [])
+        self.assertEqual(built["report"]["findings"][0]["assessment"], "unsupported")
 
     def test_report_marks_partially_invalid_citation_list(self):
         analysis = sample_payload()
