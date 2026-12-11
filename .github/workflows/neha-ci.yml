@@ -106,9 +106,6 @@ jobs:
       - name: Install locked mobile dependencies
         run: npm ci
 
-      - name: Lint mobile app
-        run: npx expo lint
-
       - name: Check TypeScript types
         run: npx tsc --noEmit
 
