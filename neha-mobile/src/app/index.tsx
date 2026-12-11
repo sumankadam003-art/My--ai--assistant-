@@ -675,7 +675,7 @@ export default function HomeScreen() {
                     {!!m.researchReport.findings?.length && (
                       <View style={{ marginBottom: 10 }}>
                         <Text style={{ color: '#8DDAFF', fontSize: 10, fontWeight: '800', marginBottom: 6 }}>FINDINGS</Text>
-                        {m.researchReport.findings.map((finding, index) => (
+                        {(m.researchReport.findings || []).map((finding, index) => (
                           <View key={finding.claim_id || 'finding-' + index} style={{ marginBottom: 10 }}>
                             <Text style={{ color: '#EDF6FF', fontSize: 12, fontWeight: '700', lineHeight: 18 }}>
                               {index + 1}. {finding.text}
@@ -723,7 +723,7 @@ export default function HomeScreen() {
                     {!!m.researchReport.unresolved_questions?.length && (
                       <View style={{ marginBottom: 8 }}>
                         <Text style={{ color: '#8DDAFF', fontSize: 10, fontWeight: '800', marginBottom: 4 }}>UNRESOLVED QUESTIONS</Text>
-                        {m.researchReport.unresolved_questions.map((item, index) => (
+                        {(m.researchReport.unresolved_questions || []).map((item, index) => (
                           <Text key={'unresolved-' + index} style={{ color: '#C1CFDA', fontSize: 10, lineHeight: 15, marginBottom: 3 }}>
                             • {item}
                           </Text>
@@ -733,7 +733,7 @@ export default function HomeScreen() {
                     {!!m.researchReport.limitations?.length && (
                       <View>
                         <Text style={{ color: '#8DDAFF', fontSize: 10, fontWeight: '800', marginBottom: 4 }}>LIMITATIONS</Text>
-                        {m.researchReport.limitations.map((item, index) => (
+                        {(m.researchReport.limitations || []).map((item, index) => (
                           <Text key={'limitation-' + index} style={{ color: '#C1CFDA', fontSize: 10, lineHeight: 15, marginBottom: 3 }}>
                             • {item}
                           </Text>
