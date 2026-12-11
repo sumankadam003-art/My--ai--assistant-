@@ -397,3 +397,14 @@ Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commi
 - Mobile TypeScript/Expo/Android validation passed.
 - Repository secret-file guard passed.
 - The SQL migration remains unapplied to the live Supabase project; cloud persistence is not deploy-ready until the owner applies it.
+
+
+## 11. Section 7 — Neha integration (implementation committed; CI pending)
+- Central reasoning classifies clear research requests before ActionBrain. RequestOrchestrator invokes a separate read-only ResearchController; it is not registered as a device capability and cannot enter the action approval/execution pipeline.
+- Modes: quick (up to 3 pages), deep (up to 6), current (freshness-aware, up to 4), official_sources (up to 4 official-domain pages only), and user_url (up to 3 supplied URLs). Retrieval is bounded by page byte and timeout limits.
+- The authenticated /chat response adds optional research metadata containing status, mode, freshness intent, summary, source metadata, validated findings, limitations, unresolved questions, and Markdown. Existing reply, route, timing, and action-plan fields remain.
+- The mobile SEARCH tile starts a research-prefixed prompt. Research messages display source titles and external links only when their URLs use HTTP(S), alongside domain, date availability, retrieval status, and report status.
+- Automated tests inject fake discovery/readers. They do not call live websites, AI providers, Supabase, or Android actions.
+- Research persistence is disabled by default. The Supabase migration remains unapplied until the owner deploys it; cloud research history is not claimed to be active.
+- The public HTML discovery adapters remain best-effort and do not provide full-web coverage.
+- Section 7 remains pending until the complete GitHub Actions workflow passes on the final commit.
