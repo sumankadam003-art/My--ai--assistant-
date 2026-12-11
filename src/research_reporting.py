@@ -133,6 +133,13 @@ def build_research_report(
             or not isinstance(source_id, str) or source_id not in source_by_id
             or not isinstance(text, str) or not text.strip() or len(text) > 4000
             or not isinstance(locator, str) or not locator.strip() or len(locator) > 300
+            or isinstance(item.get("start_offset"), bool)
+            or not isinstance(item.get("start_offset"), int)
+            or isinstance(item.get("end_offset"), bool)
+            or not isinstance(item.get("end_offset"), int)
+            or item["start_offset"] < 0
+            or item["end_offset"] < item["start_offset"]
+            or item["end_offset"] - item["start_offset"] != len(text)
         ):
             continue
         if passage_id in passage_by_id:
