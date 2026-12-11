@@ -16,6 +16,7 @@ from research_intelligence import (
     prepare_evidence,
     source_quality_indicators,
     validate_citations,
+    validate_claim_evidence,
     validate_model_claims,
 )
 
@@ -173,6 +174,87 @@ class ClaimExtractionTests(unittest.TestCase):
         )
         self.assertEqual(accepted, [])
         self.assertEqual(rejected[0]["reason"], "missing_claim_quote_or_passage")
+
+
+class ClaimEvidenceValidationTests(unittest.TestCase):
+    def test_validates_claim_identity_and_exact_source_passage_link(self):
+        sources, passages, _ = prepare_evidence([
+            source("https://example.org/claim", "The city recorded 120 new housing permits during the month of April.")
+        ])
+        claims = extract_candidate_claims(passages)
+        accepted, rejected = validate_claim_evidence(claims, passages, sources)
+        self.assertEqual(accepted, claims)
+        self.assertEqual(rejected, [])
+
+    def test_rejects_claim_that_points_to_unrelated_passage(self):
+        sources, passages, _ = prepare_evidence([
+            source("https://example.org/claim", "The city recorded 120 new housing permits during the month of April.")
+        ])
+        forged = ExtractedClaim(
+            claim_id="cl_" + __import__("hashlib").sha256(
+                "The national team won the championship in 2025.".casefold().encode()
+            ).hexdigest()[:20],
+            text="The national team won the championship in 2025.",
+            evidence_passage_ids=(passages[0].passage_id,),
+        )
+        accepted, rejected = validate_claim_evidence([forged], passages, sources)
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0]["reason"], "claim_not_supported_by_linked_passage")
+
+    def test_rejects_passage_linked_to_unknown_source(self):
+        passage = EvidencePassage(
+            passage_id="ev_orphan", source_id="src_missing",
+            text="The city recorded 120 new housing permits during April.",
+            locator="paragraph 1", start_offset=0, end_offset=60,
+        )
+        text_value = "The city recorded 120 new housing permits during April."
+        claim = ExtractedClaim(
+            claim_id="cl_" + __import__("hashlib").sha256(text_value.casefold().encode()).hexdigest()[:20],
+            text=text_value, evidence_passage_ids=("ev_orphan",),
+        )
+        accepted, rejected = validate_claim_evidence([claim], [passage], [])
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0]["reason"], "unknown_or_ambiguous_source_passage")
+
+    def test_rejects_duplicate_ambiguous_passage_ids(self):
+        sources, passages, _ = prepare_evidence([
+            source("https://example.org/claim", "The city recorded 120 new housing permits during the month of April.")
+        ])
+        duplicate = EvidencePassage(
+            passage_id=passages[0].passage_id, source_id=passages[0].source_id,
+            text="Different unrelated evidence is substituted for this passage identifier.",
+            locator="paragraph 2", start_offset=0, end_offset=70,
+        )
+        accepted, rejected = validate_claim_evidence(
+            extract_candidate_claims(passages), [passages[0], duplicate], sources
+        )
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0]["reason"], "unknown_or_ambiguous_source_passage")
+
+    def test_pipeline_populates_rejected_claims_and_validates_all_links(self):
+        analysis = analyse_research(
+            "What did the report find?",
+            [source("https://example.org/report", "The report identifies 45 new cases during the first quarter of the year.")],
+        )
+        self.assertEqual(analysis.rejected_claims, [])
+        passage_ids = {item.passage_id for item in analysis.passages}
+        source_ids = {item.source_id for item in analysis.sources}
+        for claim in analysis.claims:
+            self.assertTrue(claim.evidence_passage_ids)
+            self.assertTrue(set(claim.evidence_passage_ids).issubset(passage_ids))
+        for assessment in analysis.assessments:
+            self.assertTrue(set(assessment.supporting_source_ids).issubset(source_ids))
+
+    def test_candidate_extraction_bounds_passage_scan(self):
+        def endless_passages():
+            while True:
+                yield EvidencePassage(
+                    passage_id="ev_repeat", source_id="src_repeat",
+                    text="A sufficiently long sentence contains several useful words.",
+                    locator="paragraph 1", start_offset=0, end_offset=60,
+                )
+        claims = extract_candidate_claims(endless_passages(), max_claims=1)
+        self.assertEqual(len(claims), 1)
 
 
 class ComparisonTests(unittest.TestCase):
