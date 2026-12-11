@@ -31,7 +31,7 @@ export default function MaintenanceScreen() {
   const [loading, setLoading] = useState(true);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<string | null>(null);
-  const lastActivity = useRef(Date.now());
+  const lastActivity = useRef(0);
   const lastServerTouch = useRef(0);
   const expiring = useRef(false);
 
@@ -60,7 +60,8 @@ export default function MaintenanceScreen() {
   }, [refreshChallenge]);
 
   useEffect(() => {
-    void refreshChallenge();
+    const timer = setTimeout(() => { void refreshChallenge(); }, 0);
+    return () => clearTimeout(timer);
   }, [refreshChallenge]);
 
   useEffect(() => {
