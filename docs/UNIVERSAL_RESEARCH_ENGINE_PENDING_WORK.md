@@ -139,6 +139,6 @@ The source-discovery transport remains separate for bounded RSS/Atom/sitemap and
 - [x] Isolate custom search-adapter exceptions and reject malformed adapter result sets without aborting later adapters.
 - [x] Continue parsing feed/sitemap entries after unsafe links instead of allowing early invalid entries to consume the requested valid-result limit.
 - [x] Add regression tests for configuration validation, input limits, sitemap traversal bounds, adapter failure isolation, URL length, and invalid feed/sitemap entries.
-- [ ] Run full CI after the hardening commits; do not claim complete until the final workflow passes.
+- [x] GitHub Actions run #822 passed on commit `a200f524b3c6641593c4c1f6b2ac5a26e8a884b6`; backend syntax/regression tests, Toolbox pytest, mobile TypeScript/Expo/Android validation, and repository secret-file guard all passed.
 
 Known limitations remain: public HTML search interfaces are best-effort and not live-verified; no web-scale index, semantic search ranking, or guaranteed search-provider availability is claimed.
