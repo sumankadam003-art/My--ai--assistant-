@@ -356,6 +356,7 @@ def read_webpage(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = M
 
     deadline = time.monotonic() + timeout
     current_url, *_ = _validate_url(url)
+    requested_url = current_url
     visited = set()
     redirects = 0
     while True:
@@ -409,6 +410,7 @@ def read_webpage(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = M
 
     return {
         "url": result["url"],
+        "requested_url": requested_url,
         "final_url": result["url"],
         "canonical_url": canonical,
         "status_code": result["status"],
@@ -537,6 +539,7 @@ def read_pdf(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = 5 * 1
 
     deadline = time.monotonic() + timeout
     current_url, *_ = _validate_url(url)
+    requested_url = current_url
     visited, redirects = set(), 0
     while True:
         if current_url in visited:
@@ -593,6 +596,7 @@ def read_pdf(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = 5 * 1
         metadata = reader.metadata
         return {
             "url": result["url"],
+            "requested_url": requested_url,
             "final_url": result["url"],
             "content_type": content_type,
             "bytes_read": len(result["body"]),
