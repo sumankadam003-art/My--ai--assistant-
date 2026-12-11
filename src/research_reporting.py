@@ -204,10 +204,13 @@ def build_research_report(
         assessment = assessment_by_claim.get(claim_id, {})
         citation_domains = {item["domain"] for item in citations if item.get("domain")}
         if citations:
-            if assessment.get("status") == "conflicting_evidence" and all(
-                item in claim_ids
-                for item in assessment.get("conflicting_claim_ids", [])
-            ) and assessment.get("conflicting_claim_ids"):
+            conflicting_ids = assessment.get("conflicting_claim_ids", [])
+            if (
+                assessment.get("status") == "conflicting_evidence"
+                and isinstance(conflicting_ids, (list, tuple))
+                and 0 < len(conflicting_ids) <= 500
+                and all(isinstance(item, str) and item in claim_ids for item in conflicting_ids)
+            ):
                 assessment_status = "conflicting_evidence"
             elif len(citation_domains) >= 2:
                 assessment_status = "multiple_source_support"
