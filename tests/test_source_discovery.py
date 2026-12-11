@@ -394,5 +394,34 @@ class DiscoveryInputValidationTests(unittest.TestCase):
         self.assertEqual(report.errors[0]["code"], "invalid_adapter_result")
         self.assertEqual([item.title for item in report.candidates], ["Valid"])
 
+
+class DiscoveryStateBoundTests(unittest.TestCase):
+    def test_stale_domain_spacing_entries_are_pruned(self):
+        state = {"old.example": 0.0}
+        with patch("source_discovery._LAST_REQUEST_AT", state), patch(
+            "source_discovery.time.monotonic", return_value=100.0
+        ):
+            discovery._wait_for_domain("new.example", 1.0, deadline=200.0)
+        self.assertNotIn("old.example", state)
+        self.assertIn("new.example", state)
+
+    @patch("source_discovery._robots_allows", return_value=True)
+    @patch("source_discovery._fetch_public_resource")
+    def test_duplicate_nested_sitemaps_are_fetched_only_once(self, fetch_resource, _robots):
+        index = b"""<sitemapindex>
+          <sitemap><loc>https://example.org/child.xml</loc></sitemap>
+          <sitemap><loc>https://example.org/child.xml#duplicate</loc></sitemap>
+        </sitemapindex>"""
+        child = b'<urlset><url><loc>https://example.org/page</loc></url></urlset>'
+        fetch_resource.side_effect = [
+            {"url": "https://example.org/index.xml", "status": 200, "headers": {}, "body": index},
+            {"url": "https://example.org/child.xml", "status": 200, "headers": {}, "body": child},
+        ]
+        results = discovery.SourceDiscoveryEngine().discover_sitemap(
+            "https://example.org/index.xml", 5
+        )
+        self.assertEqual([item.url for item in results], ["https://example.org/page"])
+        self.assertEqual(fetch_resource.call_count, 2)
+
 if __name__ == "__main__":
     unittest.main()
