@@ -494,7 +494,6 @@ def read_linked_pages(page: dict, selected_urls=None, *, max_pages: int = 3,
                 requested.append(normalized)
 
     results, errors, visited = [], [], set()
-    first_page = True
     for destination in requested:
         if len(results) + len(errors) >= max_pages:
             break
@@ -507,8 +506,7 @@ def read_linked_pages(page: dict, selected_urls=None, *, max_pages: int = 3,
                            "error": "Cross-origin navigation is disabled for this request."})
             continue
         try:
-            page_timeout = timeout if first_page else _remaining_timeout(timeout, deadline)
-            first_page = False
+            page_timeout = _remaining_timeout(timeout, deadline)
             result = read_webpage(destination, timeout=page_timeout, max_bytes=max_bytes)
             _remaining_timeout(timeout, deadline)
             results.append({"link": available[destination], "page": result})
