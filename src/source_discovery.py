@@ -895,7 +895,7 @@ class SourceDiscoveryEngine:
                         traversal_truncated = True
                         break
                     queue.append((item, depth + 1))
-        if (queue or traversal_truncated) and files_fetched >= self.config.max_sitemap_files:
+        if len(results) < count and (queue or traversal_truncated) and files_fetched >= self.config.max_sitemap_files:
             raise DiscoveryError(
                 "The sitemap traversal reached its configured file limit.",
                 "sitemap_limit_reached",
