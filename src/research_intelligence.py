@@ -726,7 +726,19 @@ def validate_model_claims(
     """
     if isinstance(max_claims, bool) or not isinstance(max_claims, int) or not 1 <= max_claims <= 500:
         raise ResearchIntelligenceError("max_claims must be between 1 and 500.", "invalid_limit")
-    passage_map = {item.passage_id: item for item in passages if isinstance(item, EvidencePassage)}
+    passage_map: dict[str, EvidencePassage] = {}
+    ambiguous_passages: set[str] = set()
+    for index, passage in enumerate(passages):
+        if index >= DEFAULT_MAX_SOURCES * DEFAULT_MAX_PASSAGES_PER_SOURCE:
+            break
+        if not isinstance(passage, EvidencePassage) or not isinstance(passage.passage_id, str):
+            continue
+        if passage.passage_id in passage_map:
+            ambiguous_passages.add(passage.passage_id)
+        else:
+            passage_map[passage.passage_id] = passage
+    for passage_id in ambiguous_passages:
+        passage_map.pop(passage_id, None)
     accepted: list[ExtractedClaim] = []
     rejected: list[dict[str, str]] = []
     seen = set()
