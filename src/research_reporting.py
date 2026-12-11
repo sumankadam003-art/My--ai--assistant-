@@ -6,18 +6,22 @@ from typing import Any
 import re
 from urllib.parse import quote, urlsplit
 
+from research_intelligence import claim_is_supported_by_passage
+
 
 def _safe_url(value: Any) -> str | None:
     if not isinstance(value, str) or len(value) > 4096:
         return None
     try:
         parts = urlsplit(value)
+        port = parts.port
         if (
             parts.scheme.lower() not in {"http", "https"}
             or not parts.hostname
             or parts.username is not None
             or parts.password is not None
-            or any(ord(char) < 32 for char in value)
+            or (port is not None and not 1 <= port <= 65535)
+            or any(char.isspace() or ord(char) < 32 for char in value)
         ):
             return None
         return quote(value, safe=":/?&=%#@;,+!$*-")
@@ -73,56 +77,160 @@ def build_research_report(
     limitations = data.get("limitations", [])
     if not all(isinstance(value, list) for value in (sources, passages, claims, assessments, limitations)):
         raise ResearchReportingError("Research analysis contains invalid collections.")
-    source_by_id = {
-        item.get("source_id"): item for item in sources
-        if isinstance(item, dict) and isinstance(item.get("source_id"), str)
-    }
-    passage_by_id = {
-        item.get("passage_id"): item for item in passages
-        if isinstance(item, dict) and isinstance(item.get("passage_id"), str)
-    }
-    assessment_by_claim = {
-        item.get("claim_id"): item for item in assessments
+    if any(len(value) > limit for value, limit in (
+        (sources, 8), (passages, 640), (claims, 500), (assessments, 500), (limitations, 1000)
+    )):
+        raise ResearchReportingError("Research analysis exceeds report collection limits.")
+
+    def safe_source(item: Any) -> dict[str, Any] | None:
+        if not isinstance(item, dict):
+            return None
+        source_id = item.get("source_id")
+        url = item.get("url") or item.get("final_url") or item.get("canonical_url")
+        safe_url = _safe_url(url)
+        if not isinstance(source_id, str) or not source_id or not safe_url:
+            return None
+        try:
+            host = (urlsplit(url).hostname or "").lower().rstrip(".")
+        except ValueError:
+            return None
+        declared_domain = item.get("domain")
+        if declared_domain and (
+            not isinstance(declared_domain, str)
+            or declared_domain.lower().rstrip(".") != host
+        ):
+            return None
+        clean = dict(item)
+        clean["url"] = safe_url
+        clean["domain"] = host
+        return clean
+
+    source_by_id: dict[str, dict[str, Any]] = {}
+    ambiguous_sources: set[str] = set()
+    for item in sources:
+        clean = safe_source(item)
+        if clean is None:
+            continue
+        source_id = clean["source_id"]
+        if source_id in source_by_id:
+            ambiguous_sources.add(source_id)
+        else:
+            source_by_id[source_id] = clean
+    for source_id in ambiguous_sources:
+        source_by_id.pop(source_id, None)
+
+    passage_by_id: dict[str, dict[str, Any]] = {}
+    ambiguous_passages: set[str] = set()
+    for item in passages:
+        if not isinstance(item, dict):
+            continue
+        passage_id = item.get("passage_id")
+        source_id = item.get("source_id")
+        text = item.get("text")
+        locator = item.get("locator")
+        if (
+            not isinstance(passage_id, str) or not passage_id
+            or not isinstance(source_id, str) or source_id not in source_by_id
+            or not isinstance(text, str) or not text.strip() or len(text) > 4000
+            or not isinstance(locator, str) or not locator.strip() or len(locator) > 300
+        ):
+            continue
+        if passage_id in passage_by_id:
+            ambiguous_passages.add(passage_id)
+        else:
+            passage_by_id[passage_id] = item
+    for passage_id in ambiguous_passages:
+        passage_by_id.pop(passage_id, None)
+
+    claim_ids = {
+        item.get("claim_id") for item in claims
         if isinstance(item, dict) and isinstance(item.get("claim_id"), str)
     }
-    findings = []
-    for claim in claims[:500]:
-        if not isinstance(claim, dict) or not isinstance(claim.get("text"), str):
+    assessment_by_claim: dict[str, dict[str, Any]] = {}
+    ambiguous_assessments: set[str] = set()
+    for item in assessments:
+        if not isinstance(item, dict) or not isinstance(item.get("claim_id"), str):
             continue
+        claim_id = item["claim_id"]
+        if claim_id in assessment_by_claim:
+            ambiguous_assessments.add(claim_id)
+        else:
+            assessment_by_claim[claim_id] = item
+    for claim_id in ambiguous_assessments:
+        assessment_by_claim.pop(claim_id, None)
+
+    findings = []
+    seen_claim_ids: set[str] = set()
+    for claim in claims[:500]:
+        if (
+            not isinstance(claim, dict)
+            or not isinstance(claim.get("claim_id"), str)
+            or not isinstance(claim.get("text"), str)
+            or not claim["text"].strip()
+            or len(claim["text"]) > 700
+        ):
+            continue
+        claim_id = claim["claim_id"]
+        if claim_id in seen_claim_ids:
+            continue
+        seen_claim_ids.add(claim_id)
         passage_ids = claim.get("evidence_passage_ids", [])
         if not isinstance(passage_ids, (list, tuple)):
             passage_ids = []
         citations = []
-        seen = set()
-        for passage_id in passage_ids:
-            passage = passage_by_id.get(passage_id)
-            if not passage:
+        seen_passages = set()
+        rejected_count = 0
+        for passage_id in passage_ids[:80]:
+            passage = passage_by_id.get(passage_id) if isinstance(passage_id, str) else None
+            if passage is None:
+                rejected_count += 1
                 continue
             source = source_by_id.get(passage.get("source_id"))
-            if not source:
+            if source is None or not claim_is_supported_by_passage(claim["text"], passage["text"]):
+                rejected_count += 1
                 continue
-            key = (passage_id, source.get("source_id"))
-            if key in seen:
+            if passage_id in seen_passages:
                 continue
-            seen.add(key)
+            seen_passages.add(passage_id)
             citations.append({
                 "passage_id": passage_id,
-                "source_id": source.get("source_id"),
+                "source_id": source["source_id"],
                 "title": source.get("title") or source.get("domain") or "Untitled source",
                 "domain": source.get("domain"),
-                "url": _safe_url(source.get("url")),
+                "url": source.get("url"),
                 "locator": passage.get("locator"),
                 "quote": passage.get("text"),
             })
-        assessment = assessment_by_claim.get(claim.get("claim_id"), {})
+        assessment = assessment_by_claim.get(claim_id, {})
+        citation_domains = {item["domain"] for item in citations if item.get("domain")}
+        if citations:
+            if assessment.get("status") == "conflicting_evidence" and all(
+                item in claim_ids
+                for item in assessment.get("conflicting_claim_ids", [])
+            ) and assessment.get("conflicting_claim_ids"):
+                assessment_status = "conflicting_evidence"
+            elif len(citation_domains) >= 2:
+                assessment_status = "multiple_source_support"
+            else:
+                assessment_status = "single_source_support"
+        else:
+            assessment_status = "unsupported"
         findings.append({
-            "claim_id": claim.get("claim_id"),
+            "claim_id": claim_id,
             "text": claim["text"],
             "statement_type": claim.get("statement_type", "source_statement"),
-            "assessment": assessment.get("status", "unsupported"),
-            "assessment_explanation": assessment.get("explanation", ""),
+            "assessment": assessment_status,
+            "assessment_explanation": (
+                assessment.get("explanation", "")[:1000]
+                if isinstance(assessment.get("explanation"), str) else ""
+            ),
             "citations": citations,
-            "citation_status": "cited" if citations else "no_validated_citation",
+            "rejected_citation_count": rejected_count,
+            "citation_status": (
+                "no_validated_citation" if not citations
+                else "partially_cited" if rejected_count
+                else "cited"
+            ),
         })
     clean_limitations = [
         item.strip()[:1000] for item in limitations[:100]
@@ -156,10 +264,11 @@ def build_research_report(
                 "title": item.get("title"),
                 "publisher": item.get("publisher"),
                 "domain": item.get("domain"),
-                "url": _safe_url(item.get("url")),
+                "url": item.get("url"),
                 "published_at": item.get("published_at"),
                 "updated_at": item.get("updated_at"),
                 "retrieved_at": item.get("retrieved_at"),
+                "retrieval_status": item.get("retrieval_status"),
             }
             for item in source_by_id.values()
         ],
