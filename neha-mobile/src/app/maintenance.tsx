@@ -1,0 +1,266 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
+import {
+  ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TextInput,
+  TouchableOpacity, View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  closeMaintenanceSession, getMaintenanceChallenge, verifyMaintenanceChallenge,
+} from '../maintenanceAuth';
+
+const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+
+const sections = [
+  { id: 'health', number: '01', title: 'System Health', description: 'Review core service readiness and system status.' },
+  { id: 'diagnostics', number: '02', title: 'Diagnostics', description: 'Run read-only checks and understand detected problems.' },
+  { id: 'repair', number: '03', title: 'Repair', description: 'Review specific repair proposals before any change.' },
+  { id: 'code', number: '04', title: 'Code Modification', description: 'Inspect exact file changes, risks and test requirements.' },
+  { id: 'architecture', number: '05', title: 'Architecture Replacement', description: 'Plan high-risk migrations with backup and rollback.' },
+  { id: 'backup', number: '06', title: 'Backup & Recovery', description: 'Create, verify and restore protected backups.' },
+  { id: 'security', number: '07', title: 'Permissions & Security', description: 'Review access controls and security configuration.' },
+  { id: 'history', number: '08', title: 'Maintenance Activity History', description: 'Review proposals, approvals, results and recovery events.' },
+] as const;
+
+export default function MaintenanceScreen() {
+  const router = useRouter();
+  const [challengeId, setChallengeId] = useState('');
+  const [challengeNumber, setChallengeNumber] = useState('');
+  const [answer, setAnswer] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<string | null>(null);
+  const lastActivity = useRef(Date.now());
+  const expiring = useRef(false);
+
+  const refreshChallenge = useCallback(async () => {
+    setLoading(true);
+    try {
+      const challenge = await getMaintenanceChallenge();
+      setChallengeId(challenge.challengeId);
+      setChallengeNumber(challenge.challenge);
+      setAnswer('');
+      setError('');
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Challenge service is unavailable.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const expireSession = useCallback(() => {
+    if (expiring.current) return;
+    expiring.current = true;
+    setSessionToken(null);
+    setActiveSection(null);
+    setAnswer('');
+    void refreshChallenge().then(() => setError('Workshop access expired after 10 minutes without activity.'));
+  }, [refreshChallenge]);
+
+  useEffect(() => {
+    void refreshChallenge();
+  }, [refreshChallenge]);
+
+  useEffect(() => {
+    if (!sessionToken) return;
+    expiring.current = false;
+    lastActivity.current = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - lastActivity.current >= IDLE_TIMEOUT_MS) expireSession();
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [sessionToken, expireSession]);
+
+  useEffect(() => {
+    if (!sessionToken) return;
+    const token = sessionToken;
+    return () => { void closeMaintenanceSession(token); };
+  }, [sessionToken]);
+
+  function noteActivity() {
+    if (!sessionToken) return;
+    if (Date.now() - lastActivity.current >= IDLE_TIMEOUT_MS) {
+      expireSession();
+      return;
+    }
+    lastActivity.current = Date.now();
+  }
+
+  async function unlockWorkshop() {
+    if (!challengeId || !answer.trim() || loading) return;
+    setLoading(true);
+    setError('');
+    try {
+      const session = await verifyMaintenanceChallenge(challengeId, answer.trim());
+      setSessionToken(session.accessToken);
+      setAnswer('');
+      setActiveSection(null);
+      lastActivity.current = Date.now();
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Challenge verification failed.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function leaveWorkshop() {
+    if (sessionToken) void closeMaintenanceSession(sessionToken);
+    setSessionToken(null);
+    router.back();
+  }
+
+  const selectedSection = sections.find(section => section.id === activeSection);
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <StatusBar barStyle="light-content" backgroundColor="#05080D" />
+      <View style={styles.header}>
+        <TouchableOpacity onPress={leaveWorkshop} style={styles.backButton}>
+          <Text style={styles.backText}>‹</Text>
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.headerTitle}>SYSTEM MAINTENANCE</Text>
+          <Text style={styles.headerSubtitle}>CONTROLLED WORKSHOP</Text>
+        </View>
+        {sessionToken ? (
+          <TouchableOpacity onPress={leaveWorkshop} style={styles.exitButton}>
+            <Text style={styles.exitText}>LOCK</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+
+      {!sessionToken ? (
+        <View style={styles.center}>
+          <View style={styles.panel}>
+            <Text style={styles.eyebrow}>OWNER VERIFICATION</Text>
+            <Text style={styles.heading}>Enter the workshop</Text>
+            <Text style={styles.description}>
+              Use the same private offset you already use for Neha. The offset stays on the backend and is never sent to this app.
+            </Text>
+            {loading && !challengeNumber ? (
+              <ActivityIndicator color="#8DDCFF" style={{ marginVertical: 22 }} />
+            ) : (
+              <View style={styles.challengeBox}>
+                <Text style={styles.challengeLabel}>YOUR RANDOM CHALLENGE</Text>
+                <Text style={styles.challengeNumber}>{challengeNumber || 'Unavailable'}</Text>
+              </View>
+            )}
+            <TextInput
+              value={answer}
+              onChangeText={setAnswer}
+              keyboardType="number-pad"
+              placeholder="Enter calculated answer"
+              placeholderTextColor="#7891A5"
+              editable={!loading && !!challengeId}
+              style={styles.answerInput}
+            />
+            {!!error && <Text style={styles.error}>{error}</Text>}
+            <TouchableOpacity
+              onPress={unlockWorkshop}
+              disabled={loading || !challengeId || !answer.trim()}
+              style={[styles.primaryButton, (loading || !challengeId || !answer.trim()) && styles.disabledButton]}
+            >
+              {loading ? <ActivityIndicator color="#06111C" /> : <Text style={styles.primaryText}>UNLOCK WORKSHOP</Text>}
+            </TouchableOpacity>
+            <TouchableOpacity onPress={refreshChallenge} disabled={loading} style={styles.secondaryButton}>
+              <Text style={styles.secondaryText}>GENERATE NEW CHALLENGE</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.content} onTouchStart={noteActivity}>
+          <View style={styles.statusPanel}>
+            <View style={styles.statusDot} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.statusTitle}>WORKSHOP UNLOCKED</Text>
+              <Text style={styles.statusDescription}>Session closes after 10 minutes without activity.</Text>
+            </View>
+            <Text style={styles.sessionTag}>ACTIVE</Text>
+          </View>
+
+          {selectedSection ? (
+            <View style={styles.sectionPanel}>
+              <Text style={styles.eyebrow}>SECTION {selectedSection.number}</Text>
+              <Text style={styles.heading}>{selectedSection.title}</Text>
+              <Text style={styles.description}>{selectedSection.description}</Text>
+              <Text style={styles.comingSoon}>
+                This section is part of the workshop foundation. Its diagnostic and maintenance functions will be added in the next development phases. No system changes can be made from this screen yet.
+              </Text>
+              <TouchableOpacity onPress={() => { noteActivity(); setActiveSection(null); }} style={styles.primaryButton}>
+                <Text style={styles.primaryText}>BACK TO WORKSHOP</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <>
+              <Text style={styles.sectionHeading}>MAINTENANCE SECTIONS</Text>
+              <Text style={styles.sectionIntro}>Choose a section to inspect. Maintenance operations are not enabled in this foundation phase.</Text>
+              {sections.map(section => (
+                <TouchableOpacity
+                  key={section.id}
+                  onPress={() => { noteActivity(); setActiveSection(section.id); }}
+                  style={styles.sectionCard}
+                >
+                  <Text style={styles.sectionNumber}>{section.number}</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.sectionTitle}>{section.title}</Text>
+                    <Text style={styles.sectionDescription}>{section.description}</Text>
+                  </View>
+                  <Text style={styles.chevron}>›</Text>
+                </TouchableOpacity>
+              ))}
+            </>
+          )}
+        </ScrollView>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#05080D' },
+  header: {
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16,
+    paddingVertical: 12, backgroundColor: '#0B111A',
+    borderBottomWidth: 1, borderBottomColor: '#263D50',
+  },
+  backButton: {
+    width: 38, height: 38, borderRadius: 12, marginRight: 11,
+    borderWidth: 1, borderColor: '#344E62', alignItems: 'center', justifyContent: 'center',
+  },
+  backText: { color: '#D9F1FF', fontSize: 28, lineHeight: 31, marginTop: -3 },
+  headerTitle: { color: '#EAF6FF', fontSize: 12, fontWeight: '900', letterSpacing: 1.2 },
+  headerSubtitle: { color: '#7192A9', fontSize: 9, letterSpacing: 2, marginTop: 4 },
+  exitButton: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, borderWidth: 1, borderColor: '#6B8294' },
+  exitText: { color: '#BBD2E1', fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  center: { flex: 1, justifyContent: 'center', padding: 20 },
+  panel: { backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 18, padding: 20 },
+  eyebrow: { color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 2 },
+  heading: { color: '#F0F7FF', fontSize: 23, fontWeight: '900', marginTop: 10 },
+  description: { color: '#9BB1C2', fontSize: 13, lineHeight: 20, marginTop: 9 },
+  challengeBox: { backgroundColor: '#101F2D', borderWidth: 1, borderColor: '#31546D', borderRadius: 14, padding: 16, alignItems: 'center', marginTop: 20 },
+  challengeLabel: { color: '#7FA9C2', fontSize: 9, fontWeight: '800', letterSpacing: 1.5 },
+  challengeNumber: { color: '#DFF6FF', fontSize: 34, fontWeight: '900', letterSpacing: 5, marginTop: 8 },
+  answerInput: { color: '#FFFFFF', backgroundColor: '#101D2A', borderColor: '#38546A', borderWidth: 1, borderRadius: 11, padding: 13, marginTop: 14, fontSize: 16 },
+  error: { color: '#FF9B9B', fontSize: 12, lineHeight: 18, marginTop: 10 },
+  primaryButton: { backgroundColor: '#8DDCFF', borderRadius: 11, padding: 14, alignItems: 'center', marginTop: 17 },
+  disabledButton: { opacity: 0.45 },
+  primaryText: { color: '#06111C', fontSize: 11, fontWeight: '900', letterSpacing: 1 },
+  secondaryButton: { padding: 13, alignItems: 'center', marginTop: 5 },
+  secondaryText: { color: '#9CCCE5', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  content: { padding: 16, paddingBottom: 32 },
+  statusPanel: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0C1D1A', borderWidth: 1, borderColor: '#276A58', borderRadius: 14, padding: 14, marginBottom: 22 },
+  statusDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#59D5A8', marginRight: 11 },
+  statusTitle: { color: '#B8F2DC', fontSize: 11, fontWeight: '900', letterSpacing: 1 },
+  statusDescription: { color: '#83B5A4', fontSize: 10, marginTop: 4 },
+  sessionTag: { color: '#9BE3C9', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  sectionHeading: { color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 2, marginBottom: 7 },
+  sectionIntro: { color: '#7893A8', fontSize: 12, lineHeight: 18, marginBottom: 13 },
+  sectionCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 14, padding: 14, marginBottom: 9 },
+  sectionNumber: { color: '#76CFFF', fontSize: 17, fontWeight: '900', width: 35 },
+  sectionTitle: { color: '#EAF6FF', fontSize: 12, fontWeight: '800' },
+  sectionDescription: { color: '#809AAF', fontSize: 10, lineHeight: 15, marginTop: 4 },
+  chevron: { color: '#7CAAC3', fontSize: 24, marginLeft: 9 },
+  sectionPanel: { backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 18 },
+  comingSoon: { color: '#D6B98A', fontSize: 12, lineHeight: 19, marginTop: 18, backgroundColor: '#211B12', padding: 12, borderRadius: 10 },
+});
