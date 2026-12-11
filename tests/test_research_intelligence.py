@@ -393,9 +393,10 @@ class ResearchHardeningRegressionTests(unittest.TestCase):
             "page_texts": [
                 {"page": True, "text": "Page text has enough content to remain available."},
                 {"page": -4, "text": "Second page text has enough content to remain available."},
+                {"page": 10**100, "text": "Third page text has enough content to remain available."},
             ]
         })
-        self.assertEqual([locator for locator, _ in records], ["PDF page 1", "PDF page 2"])
+        self.assertEqual([locator for locator, _ in records], ["PDF page 1", "PDF page 2", "PDF page 3"])
 
 
     def test_invalid_port_and_whitespace_urls_are_rejected(self):
