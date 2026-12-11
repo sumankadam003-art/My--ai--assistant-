@@ -344,6 +344,8 @@ Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commi
 
 ### Freshness and source metadata
 - Publication and update dates are retained separately. Freshness labels use the update date when present, otherwise the publication date, and report unknown when no parseable date exists.
+- Source records preserve requested, final, and canonical URLs separately; discovery metadata; reader metadata (HTTP status, content type, bytes, redirects, rendering state); and bounded retrieval status/error codes. Existing `url` remains the final/read URL for compatibility.
+- Identifiable failed or unreadable sources remain in the source ledger with an explicit retrieval status and no fabricated passages. Canonical duplicates prefer a successful text-bearing retrieval while retaining missing discovery metadata from the duplicate record.
 - Age labels are descriptive only; old material is not automatically false and recent material is not automatically reliable.
 - Source-quality indicators expose observable metadata (publisher/date presence and explicitly declared primary-source status) without inventing an opaque credibility score.
 
