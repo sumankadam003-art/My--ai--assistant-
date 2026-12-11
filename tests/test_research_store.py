@@ -99,6 +99,10 @@ class ResearchStoreTests(unittest.TestCase):
         self.assertEqual(kwargs["json"]["user_id"], OWNER)
         self.assertNotIn("history", kwargs["json"])
         self.assertNotIn("memories", kwargs["json"])
+        stored_source = kwargs["json"]["payload"]["sources"][0]
+        self.assertEqual(stored_source["requested_url"], "https://example.org/start")
+        self.assertEqual(stored_source["discovery_method"], "public_html_search")
+        self.assertEqual(stored_source["http_status"], 200)
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer test-service-role-secret")
 
     @patch("research_store.httpx.request")
@@ -137,6 +141,16 @@ class ResearchStoreTests(unittest.TestCase):
         with self.assertRaises(ResearchStoreError):
             self.store.save_investigation(OWNER, question="Q", payload={"chat_history": []})
         payload = {"sources": [{}] * 9}
+        with self.assertRaises(ResearchStoreError):
+            self.store.save_investigation(OWNER, question="Q", payload=payload)
+
+    def test_source_metadata_rejects_boolean_counts_and_invalid_status(self):
+        payload = sample_payload()
+        payload["sources"][0]["redirect_count"] = True
+        with self.assertRaises(ResearchStoreError):
+            self.store.save_investigation(OWNER, question="Q", payload=payload)
+        payload = sample_payload()
+        payload["sources"][0]["retrieval_status"] = ["failed"]
         with self.assertRaises(ResearchStoreError):
             self.store.save_investigation(OWNER, question="Q", payload=payload)
 
