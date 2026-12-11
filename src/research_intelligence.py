@@ -457,6 +457,7 @@ def prepare_evidence(
             continue
         metadata = _safe_source_metadata(record)
         retrieval_status = metadata["retrieval_status"] or ("retrieved" if text_records else "failed")
+        metadata["retrieval_status"] = retrieval_status
         if not text_records:
             limitations.append(
                 f"A source has no extractable text ({metadata['retrieval_error'] or retrieval_status}): {final_url}"
@@ -479,7 +480,6 @@ def prepare_evidence(
                     else "unknown"
                 )
             ),
-            retrieval_status=retrieval_status,
             is_primary_source=record.get("is_primary_source") if isinstance(record.get("is_primary_source"), bool) else None,
             requested_url=requested_url,
             final_url=final_url,
