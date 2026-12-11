@@ -65,7 +65,7 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - [x] Validate research URLs including malformed ports and whitespace; validate relevance questions and freshness reference dates.
 - [x] Measure reasoning evidence blocks using serialized JSON character length and continue past an oversized block rather than prematurely stopping the evidence scan.
 - [x] Add regression coverage for the above edge cases.
-- [ ] Obtain a full passing GitHub Actions run for the post-audit hardening commit before calling this follow-up verified.
+- [x] GitHub Actions run #836 passed on commit `bd2465d22942f50ad86c6eb0804d3c74625ccc09`: backend syntax/regression tests, Toolbox pytest, mobile TypeScript/Expo/Android validation, and repository secret-file guard all passed.
 
 The owner’s existing permission for Neha to share personal information with configured external AI providers is unchanged by this follow-up. No ordinary-chat provider routing, memory-sharing behavior, or permission settings were modified.
 
