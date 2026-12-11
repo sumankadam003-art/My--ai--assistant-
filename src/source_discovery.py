@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import ipaddress
+import math
 import re
 import socket
 import ssl
@@ -28,6 +29,9 @@ DEFAULT_TIMEOUT = 12
 MAX_REDIRECTS = 3
 MAX_RESULTS = 25
 MAX_SITEMAP_DEPTH = 2
+MAX_SITEMAP_FILES = 25
+MAX_FEED_SOURCES = 8
+MAX_SITEMAP_SOURCES = 8
 _TRACKING_KEYS = {"fbclid", "gclid", "dclid", "mc_cid", "mc_eid", "ref_src"}
 _ALLOWED_PORTS = {("http", 80), ("https", 443)}
 _XML_TYPES = {
@@ -42,9 +46,10 @@ _LAST_REQUEST_AT: dict[str, float] = {}
 class DiscoveryError(Exception):
     """Discovery failure with a stable machine-readable code."""
 
-    def __init__(self, message: str, code: str = "discovery_error"):
+    def __init__(self, message: str, code: str = "discovery_error", partial_results=None):
         super().__init__(message)
         self.code = code
+        self.partial_results = list(partial_results or [])
 
 
 @dataclass(frozen=True)
@@ -102,20 +107,23 @@ class DiscoveryConfig:
     max_sitemap_depth: int = MAX_SITEMAP_DEPTH
     respect_robots_txt: bool = True
     min_domain_interval: float = 1.0
+    max_sitemap_files: int = MAX_SITEMAP_FILES
 
     def __post_init__(self):
-        if not 0 < self.timeout <= 30:
-            raise ValueError("timeout must be between 0 and 30 seconds.")
-        if not 1 <= self.max_resource_bytes <= MAX_RESOURCE_BYTES:
-            raise ValueError("max_resource_bytes must be between 1 byte and 1 MiB.")
-        if not 0 <= self.max_redirects <= MAX_REDIRECTS:
-            raise ValueError("max_redirects must be between 0 and 3.")
-        if not 1 <= self.max_results <= MAX_RESULTS:
-            raise ValueError("max_results must be between 1 and 25.")
-        if not 0 <= self.max_sitemap_depth <= MAX_SITEMAP_DEPTH:
-            raise ValueError("max_sitemap_depth must be between 0 and 2.")
-        if not 0 <= self.min_domain_interval <= 10:
-            raise ValueError("min_domain_interval must be between 0 and 10 seconds.")
+        if isinstance(self.timeout, bool) or not isinstance(self.timeout, (int, float)) or not math.isfinite(self.timeout) or not 0 < self.timeout <= 30:
+            raise ValueError("timeout must be a finite number between 0 and 30 seconds.")
+        integer_limits = (
+            (self.max_resource_bytes, 1, MAX_RESOURCE_BYTES, "max_resource_bytes"),
+            (self.max_redirects, 0, MAX_REDIRECTS, "max_redirects"),
+            (self.max_results, 1, MAX_RESULTS, "max_results"),
+            (self.max_sitemap_depth, 0, MAX_SITEMAP_DEPTH, "max_sitemap_depth"),
+            (self.max_sitemap_files, 1, MAX_SITEMAP_FILES, "max_sitemap_files"),
+        )
+        for value, minimum, maximum, name in integer_limits:
+            if not isinstance(value, int) or isinstance(value, bool) or not minimum <= value <= maximum:
+                raise ValueError(f"{name} must be an integer between {minimum} and {maximum}.")
+        if isinstance(self.min_domain_interval, bool) or not isinstance(self.min_domain_interval, (int, float)) or not math.isfinite(self.min_domain_interval) or not 0 <= self.min_domain_interval <= 10:
+            raise ValueError("min_domain_interval must be a finite number between 0 and 10 seconds.")
 
 
 class SearchAdapter(Protocol):
@@ -799,7 +807,9 @@ class SourceDiscoveryEngine:
         results: list[SourceCandidate] = []
         visited: set[str] = set()
         queue: list[tuple[str, int]] = [(sitemap_url, 0)]
-        while queue and len(results) < count:
+        files_fetched = 0
+        while queue and len(results) < count and files_fetched < self.config.max_sitemap_files:
+            files_fetched += 1
             current, depth = queue.pop(0)
             try:
                 canonical_sitemap = canonicalize_url(current)
@@ -837,7 +847,15 @@ class SourceDiscoveryEngine:
                 if len(results) >= count:
                     break
             if depth < self.config.max_sitemap_depth:
-                queue.extend((item, depth + 1) for item in nested[:count])
+                remaining_files = self.config.max_sitemap_files - files_fetched - len(queue)
+                if remaining_files > 0:
+                    queue.extend((item, depth + 1) for item in nested[:remaining_files])
+        if queue and files_fetched >= self.config.max_sitemap_files:
+            raise DiscoveryError(
+                "The sitemap traversal reached its configured file limit.",
+                "sitemap_limit_reached",
+                partial_results=results,
+            )
         if not results:
             raise DiscoveryError("The sitemap contained no usable page URLs.", "empty_sitemap")
         return normalize_candidates(results, query="", limit=count)
@@ -854,6 +872,10 @@ class SourceDiscoveryEngine:
         """Run available discovery methods and preserve partial failures explicitly."""
         query = _validate_query(query)
         count = _bounded_limit(limit, self.config.max_results)
+        if not isinstance(feed_urls, (tuple, list)) or len(feed_urls) > MAX_FEED_SOURCES:
+            raise DiscoveryError(f"At most {MAX_FEED_SOURCES} feed URLs may be supplied.", "source_limit_exceeded")
+        if not isinstance(sitemap_urls, (tuple, list)) or len(sitemap_urls) > MAX_SITEMAP_SOURCES:
+            raise DiscoveryError(f"At most {MAX_SITEMAP_SOURCES} sitemap URLs may be supplied.", "source_limit_exceeded")
         report = DiscoveryReport(query=query.strip())
         collected: list[SourceCandidate] = []
         methods = [
@@ -873,10 +895,17 @@ class SourceDiscoveryEngine:
             try:
                 collected.extend(operation())
             except DiscoveryError as error:
+                collected.extend(error.partial_results)
                 report.errors.append({
                     "method": method,
                     "code": error.code,
                     "message": str(error),
+                })
+            except Exception as error:
+                report.errors.append({
+                    "method": method,
+                    "code": "adapter_error",
+                    "message": "The discovery adapter failed (" + type(error).__name__ + ").",
                 })
         report.candidates = normalize_candidates(collected, query, count)
         if report.candidates and report.errors:
