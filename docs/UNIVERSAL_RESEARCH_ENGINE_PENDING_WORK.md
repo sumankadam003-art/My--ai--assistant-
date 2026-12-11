@@ -157,3 +157,22 @@ The source-discovery transport remains separate for bounded RSS/Atom/sitemap and
 - [x] GitHub Actions run #822 passed on commit `a200f524b3c6641593c4c1f6b2ac5a26e8a884b6`; backend syntax/regression tests, Toolbox pytest, mobile TypeScript/Expo/Android validation, and repository secret-file guard all passed.
 
 Known limitations remain: public HTML search interfaces are best-effort and not live-verified; no web-scale index, semantic search ranking, or guaranteed search-provider availability is claimed.
+
+
+## Section 06 — Evidence Collection
+
+### 6.1 Structured source records — complete
+- [x] Preserve requested, final, and canonical URLs independently while keeping the legacy `url` field mapped to the final/read URL.
+- [x] Retain discovery metadata (source type, method, discovery timestamp, snippet and relevance indicator) and webpage/PDF retrieval metadata (HTTP status, content type, byte count, redirect count, rendering status and safe error code).
+- [x] Keep identifiable failed or unreadable sources in the evidence source ledger without inventing text, passages, or citations.
+- [x] Prefer successful, text-bearing canonical duplicates and merge non-conflicting discovery metadata from duplicate records.
+- [x] Bound and type-check optional metadata; reject boolean masquerading as integers and unsafe/raw error strings.
+- [x] Preserve the original requested URL in HTML and PDF reader results.
+- [x] Add regression coverage for redirects, metadata retention, failed retrievals, duplicate selection, metadata bounds, and legacy constructor compatibility.
+- [x] GitHub Actions run #843 passed on commit `eddf10ceba6b2402bd9e3b52313726d233939f3d`: backend syntax/regression tests, Toolbox pytest, mobile TypeScript/Expo/Android validation, and repository secret-file guard all passed.
+
+### Remaining evidence-collection tasks
+- [ ] 6.2 Extract claims and supporting passages.
+- [ ] 6.3 Link every claim to its original source.
+- [ ] 6.4 Validate citations against source records and supporting content.
+
