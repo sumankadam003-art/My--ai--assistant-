@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
+import json
 import re
 from typing import Any, Iterable
 from urllib.parse import urlsplit
@@ -548,7 +549,7 @@ def _polarity(text: str) -> bool:
     # _WORD_RE splits apostrophe contractions (e.g. "doesn't" -> "doesn", "t"),
     # so detect the common negative-contraction suffix separately.
     has_negative_contraction = bool(re.search(
-        r"\\b(?:[a-z]+n['’]t|can['’]t|won['’]t|shan['’]t)\\b",
+        r"\b(?:[a-z]+n['’]t|can['’]t|won['’]t|shan['’]t)\b",
         text,
         re.IGNORECASE,
     ))
@@ -708,7 +709,6 @@ def build_research_reasoning_request(
                 "locator": passage.locator,
                 "quoted_text": passage.text,
             }
-            import json
             block_size = len(json.dumps(block, ensure_ascii=False, separators=(",", ":")))
             if used + block_size > max_chars:
                 continue
