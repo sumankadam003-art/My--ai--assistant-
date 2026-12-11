@@ -218,7 +218,7 @@ class ResearchReportingTests(unittest.TestCase):
         analysis["passages"].append({
             "passage_id": "pass-1", "source_id": "src-1",
             "text": "Completely different and unrelated passage content.",
-            "locator": "paragraph 2",
+            "locator": "paragraph 2", "start_offset": 0, "end_offset": 51,
         })
         built = build_research_report("Q", analysis)
         self.assertEqual(built["report"]["findings"][0]["citations"], [])
