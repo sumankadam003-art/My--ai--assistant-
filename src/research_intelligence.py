@@ -540,13 +540,17 @@ def validate_claim_evidence(
     for index, source in enumerate(sources):
         if index >= DEFAULT_MAX_SOURCES * 2:
             break
-        if not isinstance(source, ResearchSource) or not source.source_id:
+        if not isinstance(source, ResearchSource) or not isinstance(source.source_id, str) or not source.source_id:
             continue
         if (
             not _valid_http_url(source.url)
             or not _valid_http_url(source.canonical_url)
+            or not isinstance(source.domain, str)
             or _domain(source.canonical_url) != source.domain
-            or source.retrieval_status in {"failed", "blocked", "unsupported"}
+            or (
+                isinstance(source.retrieval_status, str)
+                and source.retrieval_status in {"failed", "blocked", "unsupported"}
+            )
         ):
             continue
         if source.source_id in source_map:
@@ -1089,6 +1093,7 @@ def validate_citations(
             source_ids = {
                 item.source_id for item in source_list
                 if isinstance(item, ResearchSource)
+                and isinstance(item.source_id, str)
                 and _valid_http_url(item.url)
                 and _valid_http_url(item.canonical_url)
             }
