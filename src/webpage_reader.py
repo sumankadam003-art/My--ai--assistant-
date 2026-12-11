@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import http.client
 import ipaddress
+import math
 import re
 import socket
 import ssl
+import time
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
@@ -22,6 +24,35 @@ _ALLOWED_SCHEMES = {"http", "https"}
 _ALLOWED_PORTS = {80, 443}
 _SKIP_TEXT_TAGS = {"script", "style", "noscript", "svg", "canvas", "template"}
 _BLOCKED_IP_TEXT = "The destination resolves to a non-public IP address."
+
+
+def _validate_timeout(value: float) -> float:
+    """Reject booleans, non-numbers and non-finite timeout values."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise WebpageReadError("Timeout must be a finite number between 0 and 60 seconds.", "invalid_limit")
+    try:
+        numeric = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise WebpageReadError("Timeout must be a finite number between 0 and 60 seconds.", "invalid_limit") from None
+    if not math.isfinite(numeric) or not 0 < numeric <= 60:
+        raise WebpageReadError("Timeout must be a finite number between 0 and 60 seconds.", "invalid_limit")
+    return numeric
+
+
+def _validate_integer_limit(value, minimum: int, maximum: int, label: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not minimum <= value <= maximum:
+        raise WebpageReadError(f"{label} must be an integer between {minimum} and {maximum}.", "invalid_limit")
+    return value
+
+
+def _remaining_timeout(timeout: float, deadline: float | None) -> float:
+    """Return the remaining request budget or raise a stable timeout error."""
+    if deadline is None:
+        return float(timeout)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise WebpageReadError("The webpage retrieval exceeded its total time limit.", "timeout")
+    return min(float(timeout), remaining)
 
 
 class WebpageReadError(Exception):
@@ -206,17 +237,19 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(raw, server_hostname=self._original_hostname)
 
 
-def _request_once(url: str, timeout: int, max_bytes: int):
+def _request_once(url: str, timeout: float, max_bytes: int, *, deadline: float | None = None):
     normalized, scheme, host, port, target = _validate_url(url)
     addresses = _resolve_public_addresses(host, port)
+    _remaining_timeout(timeout, deadline)
     last_error = None
     for address in addresses:
         connection = None
         try:
+            request_timeout = _remaining_timeout(timeout, deadline)
             if scheme == "https":
-                connection = _PinnedHTTPSConnection(host, address, timeout, ssl.create_default_context())
+                connection = _PinnedHTTPSConnection(host, address, request_timeout, ssl.create_default_context())
             else:
-                connection = http.client.HTTPConnection(address, port=port, timeout=timeout)
+                connection = http.client.HTTPConnection(address, port=port, timeout=request_timeout)
             try:
                 host_ip = ipaddress.ip_address(host)
                 host_header = f"[{host}]" if host_ip.version == 6 else host
@@ -232,11 +265,15 @@ def _request_once(url: str, timeout: int, max_bytes: int):
                     "Connection": "close",
                 },
             )
+            if connection.sock is not None:
+                connection.sock.settimeout(_remaining_timeout(timeout, deadline))
             response = connection.getresponse()
             status = response.status
             headers = {key.lower(): value for key, value in response.getheaders()}
             if status in {301, 302, 303, 307, 308}:
                 location = headers.get("location")
+                if connection.sock is not None:
+                    connection.sock.settimeout(_remaining_timeout(timeout, deadline))
                 response.read(min(max_bytes, 8192))
                 return {"redirect": urljoin(normalized, location) if location else None}
             if status < 200 or status >= 300:
@@ -254,12 +291,17 @@ def _request_once(url: str, timeout: int, max_bytes: int):
                         raise WebpageReadError("The webpage exceeded the configured size limit.", "page_too_large")
                 except ValueError:
                     raise WebpageReadError("The webpage returned an invalid content length.", "invalid_response")
+            if connection.sock is not None:
+                connection.sock.settimeout(_remaining_timeout(timeout, deadline))
             body = response.read(max_bytes + 1)
+            _remaining_timeout(timeout, deadline)
             if len(body) > max_bytes:
                 raise WebpageReadError("The webpage exceeded the configured size limit.", "page_too_large")
             return {"url": normalized, "status": status, "headers": headers, "body": body}
         except WebpageReadError:
             raise
+        except (socket.timeout, TimeoutError) as error:
+            raise WebpageReadError("The webpage retrieval timed out.", "timeout") from error
         except (OSError, http.client.HTTPException, ssl.SSLError) as error:
             last_error = error
         finally:
@@ -304,13 +346,11 @@ def _safe_link_url(value: str):
 def read_webpage(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = MAX_BYTES,
                  max_redirects: int = MAX_REDIRECTS):
     """Fetch and extract one public HTML page into a normalized dictionary."""
-    if not isinstance(timeout, (int, float)) or timeout <= 0 or timeout > 60:
-        raise WebpageReadError("Timeout must be between 0 and 60 seconds.", "invalid_limit")
-    if not isinstance(max_bytes, int) or max_bytes < 1 or max_bytes > MAX_BYTES:
-        raise WebpageReadError("max_bytes must be between 1 byte and 1 MiB.", "invalid_limit")
-    if not isinstance(max_redirects, int) or max_redirects < 0 or max_redirects > MAX_REDIRECTS:
-        raise WebpageReadError("max_redirects must be between 0 and 5.", "invalid_limit")
+    timeout = _validate_timeout(timeout)
+    _validate_integer_limit(max_bytes, 1, MAX_BYTES, "max_bytes")
+    _validate_integer_limit(max_redirects, 0, MAX_REDIRECTS, "max_redirects")
 
+    deadline = time.monotonic() + timeout
     current_url, *_ = _validate_url(url)
     visited = set()
     redirects = 0
@@ -318,7 +358,7 @@ def read_webpage(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = M
         if current_url in visited:
             raise WebpageReadError("The webpage returned a redirect loop.", "redirect_loop")
         visited.add(current_url)
-        result = _request_once(current_url, timeout, max_bytes)
+        result = _request_once(current_url, timeout, max_bytes, deadline=deadline)
         if "redirect" not in result:
             break
         destination = result["redirect"]
@@ -417,8 +457,10 @@ def read_linked_pages(page: dict, selected_urls=None, *, max_pages: int = 3,
     """
     if not isinstance(page, dict) or not isinstance(page.get("url"), str):
         raise WebpageReadError("A previously read page is required.", "invalid_navigation_source")
-    if not isinstance(max_pages, int) or not 1 <= max_pages <= 5:
-        raise WebpageReadError("max_pages must be between 1 and 5.", "invalid_limit")
+    timeout = _validate_timeout(timeout)
+    _validate_integer_limit(max_bytes, 1, MAX_BYTES, "max_bytes")
+    _validate_integer_limit(max_pages, 1, 5, "max_pages")
+    deadline = time.monotonic() + timeout
     source_url, source_scheme, source_host, source_port, _ = _validate_url(page["url"])
     source_origin = (source_scheme, source_host.lower(), source_port)
     links = page.get("links")
@@ -448,6 +490,7 @@ def read_linked_pages(page: dict, selected_urls=None, *, max_pages: int = 3,
                 requested.append(normalized)
 
     results, errors, visited = [], [], set()
+    first_page = True
     for destination in requested:
         if len(results) + len(errors) >= max_pages:
             break
@@ -460,7 +503,10 @@ def read_linked_pages(page: dict, selected_urls=None, *, max_pages: int = 3,
                            "error": "Cross-origin navigation is disabled for this request."})
             continue
         try:
-            result = read_webpage(destination, timeout=timeout, max_bytes=max_bytes)
+            page_timeout = timeout if first_page else _remaining_timeout(timeout, deadline)
+            first_page = False
+            result = read_webpage(destination, timeout=page_timeout, max_bytes=max_bytes)
+            _remaining_timeout(timeout, deadline)
             results.append({"link": available[destination], "page": result})
         except WebpageReadError as error:
             errors.append({"url": destination, "code": error.code, "error": str(error)})
@@ -481,24 +527,20 @@ def read_pdf(url: str, *, timeout: int = DEFAULT_TIMEOUT, max_bytes: int = 5 * 1
     PDFs are not opened, and image-only PDFs are reported without pretending
     OCR was performed.
     """
-    if not isinstance(timeout, (int, float)) or timeout <= 0 or timeout > 60:
-        raise WebpageReadError("Timeout must be between 0 and 60 seconds.", "invalid_limit")
-    if not isinstance(max_bytes, int) or not 1 <= max_bytes <= 5 * 1024 * 1024:
-        raise WebpageReadError("PDF max_bytes must be between 1 byte and 5 MiB.", "invalid_limit")
-    if not isinstance(max_pages, int) or not 1 <= max_pages <= 40:
-        raise WebpageReadError("PDF max_pages must be between 1 and 40.", "invalid_limit")
-    if not isinstance(max_chars, int) or not 1 <= max_chars <= 200_000:
-        raise WebpageReadError("PDF max_chars must be between 1 and 200000.", "invalid_limit")
-    if not isinstance(max_redirects, int) or not 0 <= max_redirects <= MAX_REDIRECTS:
-        raise WebpageReadError("max_redirects must be between 0 and 5.", "invalid_limit")
+    timeout = _validate_timeout(timeout)
+    _validate_integer_limit(max_bytes, 1, 5 * 1024 * 1024, "PDF max_bytes")
+    _validate_integer_limit(max_pages, 1, 40, "PDF max_pages")
+    _validate_integer_limit(max_chars, 1, 200_000, "PDF max_chars")
+    _validate_integer_limit(max_redirects, 0, MAX_REDIRECTS, "max_redirects")
 
+    deadline = time.monotonic() + timeout
     current_url, *_ = _validate_url(url)
     visited, redirects = set(), 0
     while True:
         if current_url in visited:
             raise WebpageReadError("The PDF URL returned a redirect loop.", "redirect_loop")
         visited.add(current_url)
-        result = _request_once(current_url, timeout, max_bytes)
+        result = _request_once(current_url, timeout, max_bytes, deadline=deadline)
         if "redirect" not in result:
             break
         destination = result["redirect"]
