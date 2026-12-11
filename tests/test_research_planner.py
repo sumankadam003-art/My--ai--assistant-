@@ -51,6 +51,13 @@ class ResearchPlannerTests(unittest.TestCase):
         ))
         self.assertEqual(plan.search_queries, ("policy eligibility", "policy funding"))
 
+    def test_local_model_is_not_called_for_quick_research(self):
+        calls = []
+        planner = ResearchPlanner(proposal_provider=lambda *args: calls.append(args) or {})
+        plan = planner.plan("A short question", mode="quick")
+        self.assertEqual(calls, [])
+        self.assertEqual(plan.strategy, "deterministic")
+
     def test_provider_failure_uses_deterministic_fallback(self):
         def unavailable(*args):
             raise RuntimeError("not available")
@@ -84,6 +91,7 @@ class ResearchPlannerTests(unittest.TestCase):
         for endpoint in (
             "https://example.com/v1/chat/completions",
             "http://192.168.1.10:8080/v1/chat/completions",
+            "http://localhost:8080/v1/chat/completions",
             "http://user:pass@127.0.0.1:8080/v1/chat/completions",
         ):
             with self.subTest(endpoint=endpoint):
