@@ -407,4 +407,4 @@ Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commi
 - Automated tests inject fake discovery/readers. They do not call live websites, AI providers, Supabase, or Android actions.
 - Research persistence is disabled by default. The Supabase migration remains unapplied until the owner deploys it; cloud research history is not claimed to be active.
 - The public HTML discovery adapters remain best-effort and do not provide full-web coverage.
-- Section 7 remains pending until the complete GitHub Actions workflow passes on the final commit.
+- Section 7 implementation is complete and CI-verified: run #880 passed on commit `f6f34d5f2f33c7c3416071452472df8798ac1219` (513 backend tests, 86 Toolbox tests, mobile TypeScript/Expo/Android checks, and repository secret-file guard).

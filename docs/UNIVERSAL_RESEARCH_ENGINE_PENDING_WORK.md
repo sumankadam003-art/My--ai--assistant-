@@ -200,7 +200,7 @@ Known limitations remain: public HTML search interfaces are best-effort and not 
 
 
 ## Section 7 — Integration with Neha
-Status: **Implementation committed; CI verification pending.**
+Status: **Complete and CI-verified.** GitHub Actions run #880 passed on final implementation commit `f6f34d5f2f33c7c3416071452472df8798ac1219`.
 - [x] Register research as a separate read-only route, not a device-action capability.
 - [x] Route research intent through central reasoning and RequestOrchestrator before ActionBrain planning.
 - [x] Return structured research metadata from the authenticated chat API without removing existing fields.
@@ -208,5 +208,6 @@ Status: **Implementation committed; CI verification pending.**
 - [x] Implement bounded Quick, Deep, Current, Official Sources, and User URL modes.
 - [x] Render validated HTTP(S) source links and source metadata in the mobile SEARCH/chat interface.
 - [x] Add mocked tests for intent, mode selection, source filtering, failed retrieval, research/action isolation, and ordinary-chat regression.
-- [ ] Run and pass the complete GitHub Actions workflow on the final Section 7 commit.
-- [ ] Apply the Supabase research migration separately before enabling cloud research history. This deployment step is not part of CI and must not be reported as complete.
+- [x] Run and pass the complete GitHub Actions workflow on the final Section 7 implementation commit (run #880).
+
+Deployment follow-up outside Section 7 code acceptance: [ ] Apply the Supabase research migration before enabling cloud research history. It remains unapplied; cloud persistence is not active.

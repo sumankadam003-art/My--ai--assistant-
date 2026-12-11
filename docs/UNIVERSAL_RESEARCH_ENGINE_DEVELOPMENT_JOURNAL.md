@@ -332,7 +332,7 @@ Completed the full Evidence Collection section in one implementation sequence on
 - The separate Supabase migration remains an owner-side deployment step before live cloud persistence is available.
 
 
-## Section 7 — Neha integration (implementation committed; CI pending)
+## Section 7 — Neha integration (complete and CI-verified)
 - Added deterministic research-intent classification in central reasoning. The classifier runs before ActionBrain planning, so read-only research cannot become a device-action plan.
 - Added a separate ResearchController using existing public source discovery, bounded webpage reading, evidence validation, and report generation. Quick, deep, current, official-domain, and user-supplied URL modes have explicit source/page limits and bounded retrieval timeouts.
 - The authenticated existing /chat route returns an additive structured research object while retaining reply, route, and timings fields. No unauthenticated research endpoint was introduced.
@@ -340,4 +340,5 @@ Completed the full Evidence Collection section in one implementation sequence on
 - Added mocked tests for intent classification, mode selection, official-domain filtering, failed retrieval, evidence/report structure, ActionBrain bypass, orchestrator routing, and ordinary-chat regression.
 - No provider routing, memory-sharing permissions, owner authentication, action authorization, or device-action execution code was changed.
 - Research persistence remains disabled by default. The existing Supabase migration has not been applied; no live Supabase write was performed. Public HTML search remains best-effort, not a full-web index.
-- CI and final verification pending.
+- Final GitHub Actions run #880 passed on implementation commit `f6f34d5f2f33c7c3416071452472df8798ac1219`: 513 backend regression tests passed, 86 Toolbox pytest tests passed, mobile TypeScript/Expo/Android validation passed, and repository secret-file guard passed.
+- The first CI run exposed three intent-classification defects (official-source requests were not recognized, and casual 'How are you today?' was incorrectly treated as current research). These were corrected; the final full run passed.
