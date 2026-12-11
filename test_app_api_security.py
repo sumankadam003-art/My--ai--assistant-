@@ -66,6 +66,38 @@ class AppAPISecurityTests(unittest.TestCase):
         self.assertEqual(response.json()["reply"], "Hello from Neha")
         ask.assert_called_once()
 
+    @patch("src.app_api.request_orchestrator.handle", return_value={
+        "route": "research",
+        "reply": "Research partial: reviewed one public source.",
+        "research": {
+            "status": "partial", "mode": "quick",
+            "sources": [], "findings": [], "limitations": ["Fixture limitation"],
+            "storage": "not_enabled",
+        },
+        "plan": None, "steps": [], "task": {"route": "research"},
+    })
+    def test_research_chat_route_requires_auth_and_returns_structured_result(self, handle):
+        import httpx
+        unauthenticated = httpx.post(
+            self.base + "/chat", json={"message": "Research: public policy"}, timeout=3,
+        )
+        self.assertEqual(unauthenticated.status_code, 401)
+
+        token = self.login()
+        response = httpx.post(
+            self.base + "/chat",
+            json={"message": "Research: public policy", "history": []},
+            headers={"Authorization": f"Bearer {token}"}, timeout=3,
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["route"], "research")
+        self.assertEqual(body["research"]["status"], "partial")
+        self.assertEqual(body["research"]["storage"], "not_enabled")
+        self.assertNotIn("history", body)
+        self.assertNotIn("memories", body)
+        handle.assert_called_once()
+
     def test_challenge_login_and_logout_revoke_token(self):
         import httpx
         token = self.login()
