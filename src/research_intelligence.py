@@ -542,7 +542,12 @@ def validate_claim_evidence(
             break
         if not isinstance(source, ResearchSource) or not source.source_id:
             continue
-        if not _valid_http_url(source.url) or not _valid_http_url(source.canonical_url):
+        if (
+            not _valid_http_url(source.url)
+            or not _valid_http_url(source.canonical_url)
+            or _domain(source.canonical_url) != source.domain
+            or source.retrieval_status in {"failed", "blocked", "unsupported"}
+        ):
             continue
         if source.source_id in source_map:
             ambiguous_sources.add(source.source_id)
@@ -566,6 +571,13 @@ def validate_claim_evidence(
             or len(passage.text) > 4000
             or not isinstance(passage.locator, str)
             or not passage.locator.strip()
+            or isinstance(passage.start_offset, bool)
+            or not isinstance(passage.start_offset, int)
+            or isinstance(passage.end_offset, bool)
+            or not isinstance(passage.end_offset, int)
+            or passage.start_offset < 0
+            or passage.end_offset < passage.start_offset
+            or passage.end_offset - passage.start_offset != len(passage.text)
         ):
             continue
         if passage.passage_id in passage_map:
@@ -631,10 +643,10 @@ def validate_claim_evidence(
             claim_id=expected_id,
             text=claim_text,
             evidence_passage_ids=tuple(valid_ids),
-            extraction_method=claim.extraction_method if claim.extraction_method in {
+            extraction_method=claim.extraction_method if isinstance(claim.extraction_method, str) and claim.extraction_method in {
                 "sentence_candidate", "provider_proposal_verified"
             } else "validated_claim",
-            statement_type=claim.statement_type if claim.statement_type in {
+            statement_type=claim.statement_type if isinstance(claim.statement_type, str) and claim.statement_type in {
                 "source_statement", "opinion_or_qualified_statement", "provider_proposed"
             } else _statement_type(claim_text),
         ))
