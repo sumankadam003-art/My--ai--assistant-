@@ -626,10 +626,10 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     return
                 session = maintenance_sessions.issue(owner_auth.owner_id)
                 self.send_json(200, {"success": True, **session})
-            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
-                self.send_json(400, {"success": False, "error": "Invalid maintenance challenge request"})
             except OwnerAccountError:
                 self.send_json(503, {"success": False, "error": "Owner challenge is not configured"})
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                self.send_json(400, {"success": False, "error": "Invalid maintenance challenge request"})
             return
         if self.path == "/maintenance/auth/logout":
             revoked = maintenance_sessions.revoke(self.access_token())
