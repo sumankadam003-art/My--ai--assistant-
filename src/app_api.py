@@ -1079,6 +1079,9 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 "reply": str(routed.get("reply", "")), "route": route,
                 "timings_ms": {"planning": planning_ms},
             }
+            # Structured research metadata is additive; legacy chat fields remain.
+            if route == "research" and isinstance(routed.get("research"), dict):
+                response_data["research"] = routed["research"]
 
             if route == "action_plan":
                 service = get_action_service()

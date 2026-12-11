@@ -10,10 +10,22 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { getAccessToken, getChallenge, login, logout } from '../auth';
 import * as SMS from 'expo-sms';
 
+type ResearchSource = {
+  title?: string | null;
+  domain?: string | null;
+  url?: string | null;
+  published_at?: string | null;
+  updated_at?: string | null;
+  retrieved_at?: string | null;
+  retrieval_status?: string | null;
+};
+
 type Message = {
   id: string;
   text: string;
   from: 'neha' | 'user';
+  researchSources?: ResearchSource[];
+  researchStatus?: string;
 };
 
 const nehaReleaseName = String(Constants.expoConfig?.extra?.nehaReleaseName ?? 'Neha 01');
@@ -314,7 +326,14 @@ export default function HomeScreen() {
       } finally {
         clearTimeout(timeout);
       }
-      let data: { reply?: unknown; error?: unknown; tool_results?: Array<{ reply?: unknown }>; pending_plan?: { plan_id?: string; steps?: Array<{ action?: string; arguments?: Record<string, string> }> }; launch_url?: unknown } = {};
+      let data: {
+        reply?: unknown;
+        error?: unknown;
+        tool_results?: Array<{ reply?: unknown }>;
+        pending_plan?: { plan_id?: string; steps?: Array<{ action?: string; arguments?: Record<string, string> }> };
+        launch_url?: unknown;
+        research?: { status?: string; sources?: ResearchSource[] };
+      } = {};
       try { data = JSON.parse(rawBody); }
       catch { throw new Error(`Neha API returned an invalid response (HTTP ${response.status}).`); }
       if (response.status === 401) {
@@ -335,7 +354,17 @@ export default function HomeScreen() {
         ? data.reply
         : interpretedToolReply;
       if (!finalReply) throw new Error('Neha API responded, but no user-facing result was available.');
-      setMessages(old => [...old, { id: String(Date.now()) + '-reply', text: finalReply, from: 'neha' }]);
+      const researchSources = Array.isArray(data.research?.sources)
+        ? data.research.sources.filter(source =>
+            !!source && typeof source.url === 'string' && /^https?:\/\//i.test(source.url))
+        : [];
+      setMessages(old => [...old, {
+        id: String(Date.now()) + '-reply',
+        text: finalReply,
+        from: 'neha',
+        researchSources,
+        researchStatus: typeof data.research?.status === 'string' ? data.research.status : undefined,
+      }]);
       if (data.pending_plan && typeof data.pending_plan.plan_id === 'string' && Array.isArray(data.pending_plan.steps)) {
         const planId = data.pending_plan.plan_id;
         const details = data.pending_plan.steps.map((step, index) =>
@@ -503,7 +532,14 @@ export default function HomeScreen() {
               <TouchableOpacity
                 key={title}
                 style={s.module}
-                onPress={() => notice(title, `${title} module is a UI placeholder. Integration comes next.`)}
+                onPress={() => {
+                  if (title === 'SEARCH') {
+                    setInput(current => current.trim() ? current : 'Research: ');
+                    setMode('RESEARCH');
+                    return;
+                  }
+                  notice(title, `${title} module is a UI placeholder. Integration comes next.`);
+                }}
               >
                 <Text style={s.moduleIcon}>{icon}</Text>
                 <Text style={s.moduleTitle}>{title}</Text>
@@ -521,6 +557,31 @@ export default function HomeScreen() {
               <View style={[s.bubble, m.from === 'user' ? s.userBubble : s.nehaBubble]}>
                 {m.from === 'neha' && <Text style={s.sender}>NEHA • AI</Text>}
                 <Text style={s.message}>{m.text}</Text>
+                {m.researchSources && m.researchSources.length > 0 && (
+                  <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: '#31516A', paddingTop: 8 }}>
+                    <Text style={{ color: '#8DDAFF', fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 6 }}>
+                      SOURCES {m.researchStatus ? '· ' + m.researchStatus.toUpperCase() : ''}
+                    </Text>
+                    {m.researchSources.map((source, index) => (
+                      <TouchableOpacity
+                        key={(source.url || 'source') + '-' + index}
+                        style={{ paddingVertical: 6 }}
+                        onPress={() => {
+                          if (typeof source.url === 'string' && /^https?:\/\//i.test(source.url)) {
+                            void Linking.openURL(source.url).catch(() => Alert.alert('Link unavailable', 'Android could not open this source link.'));
+                          }
+                        }}
+                      >
+                        <Text style={{ color: '#BDEBFF', fontSize: 12, fontWeight: '700' }}>
+                          {index + 1}. {source.title || source.domain || 'Open source'}
+                        </Text>
+                        <Text style={{ color: '#7F9AAF', fontSize: 10, marginTop: 2 }}>
+                          {source.domain || 'Public source'} · {source.published_at || source.updated_at || 'Date not provided'} · {source.retrieval_status || 'unknown'}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
               </View>
             </View>
           ))}
