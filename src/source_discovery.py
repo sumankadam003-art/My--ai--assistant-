@@ -259,6 +259,13 @@ def _wait_for_domain(host: str, interval: float, deadline: float | None = None) 
     if interval <= 0:
         return
     now = time.monotonic()
+    stale_hosts = [key for key, timestamp in _LAST_REQUEST_AT.items() if now - timestamp > 60]
+    for key in stale_hosts:
+        _LAST_REQUEST_AT.pop(key, None)
+    if len(_LAST_REQUEST_AT) >= 1024 and host not in _LAST_REQUEST_AT:
+        oldest = sorted(_LAST_REQUEST_AT.items(), key=lambda item: item[1])
+        for key, _ in oldest[:len(_LAST_REQUEST_AT) - 1023]:
+            _LAST_REQUEST_AT.pop(key, None)
     previous = _LAST_REQUEST_AT.get(host)
     if previous is not None:
         delay = interval - (now - previous)
@@ -423,8 +430,15 @@ def _robots_allows(url: str, config: DiscoveryConfig) -> bool:
     normalized, scheme, host, port, _ = _validate_public_url(url)
     origin = scheme + "://" + (("[" + host + "]") if ":" in host else host)
     cache_key = origin
-    cached = _ROBOTS_CACHE.get(cache_key)
     now = time.monotonic()
+    expired = [key for key, value in _ROBOTS_CACHE.items() if now - value[0] >= _ROBOTS_CACHE_SECONDS]
+    for key in expired:
+        _ROBOTS_CACHE.pop(key, None)
+    if len(_ROBOTS_CACHE) >= 512 and cache_key not in _ROBOTS_CACHE:
+        oldest = sorted(_ROBOTS_CACHE.items(), key=lambda item: item[1][0])
+        for key, _ in oldest[:len(_ROBOTS_CACHE) - 511]:
+            _ROBOTS_CACHE.pop(key, None)
+    cached = _ROBOTS_CACHE.get(cache_key)
     if cached and now - cached[0] < _ROBOTS_CACHE_SECONDS:
         parser, failure = cached[1], cached[2]
     else:
@@ -848,6 +862,7 @@ class SourceDiscoveryEngine:
         count = _bounded_limit(limit, self.config.max_results)
         results: list[SourceCandidate] = []
         visited: set[str] = set()
+        queued: set[str] = set()
         queue: list[tuple[str, int]] = [(sitemap_url, 0)]
         files_fetched = 0
         traversal_truncated = False
@@ -856,6 +871,7 @@ class SourceDiscoveryEngine:
             current, depth = queue.pop(0)
             try:
                 canonical_sitemap = canonicalize_url(current)
+                queued.discard(canonical_sitemap)
             except DiscoveryError:
                 continue
             if canonical_sitemap in visited:
@@ -891,9 +907,16 @@ class SourceDiscoveryEngine:
                     break
             if depth < self.config.max_sitemap_depth:
                 for item in nested:
-                    if len(visited) + len(queue) >= self.config.max_sitemap_files:
+                    try:
+                        nested_key = canonicalize_url(item)
+                    except DiscoveryError:
+                        continue
+                    if nested_key in visited or nested_key in queued:
+                        continue
+                    if len(visited) + len(queued) >= self.config.max_sitemap_files:
                         traversal_truncated = True
                         break
+                    queued.add(nested_key)
                     queue.append((item, depth + 1))
         if len(results) < count and (queue or traversal_truncated) and files_fetched >= self.config.max_sitemap_files:
             raise DiscoveryError(
