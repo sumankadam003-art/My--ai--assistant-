@@ -11,6 +11,7 @@ try:
     from .control_plane.capabilities import UnifiedCapabilityRegistry
     from .capability_registry import CapabilityRegistry
     from .toolbox.registry import load_toolbox
+    from .research_controller import ResearchController
 except ImportError:
     from conversation_context import select_relevant_history
     from action_brain import ActionBrain, ActionPlanningError
@@ -20,6 +21,7 @@ except ImportError:
     from control_plane.capabilities import UnifiedCapabilityRegistry
     from capability_registry import CapabilityRegistry
     from toolbox.registry import load_toolbox
+    from research_controller import ResearchController
 
 
 import re
@@ -92,6 +94,7 @@ class RequestOrchestrator:
         # This keeps connector-only use cases and lightweight integrations
         # from requiring chat-capable gateway/planner objects at initialization.
         self.reasoning_engine = None
+        self.research_controller = None
 
     def list_capabilities(self):
         return self.capability_registry.list_capabilities()
@@ -165,6 +168,18 @@ class RequestOrchestrator:
             message, history=bounded_history, user_id=user_id,
         )
         task = result.task
+        if task.route == "research":
+            if self.research_controller is None:
+                self.research_controller = ResearchController()
+            research_result = self.research_controller.run(message, owner_id=user_id)
+            return {
+                "route": "research",
+                "reply": research_result["reply"],
+                "research": research_result["research"],
+                "plan": None,
+                "steps": [],
+                "task": task.to_dict(),
+            }
         plan = None
         if task.route == "action_plan":
             plan = {

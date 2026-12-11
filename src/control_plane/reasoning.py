@@ -10,6 +10,11 @@ from typing import Any, Dict, List, Mapping, Optional
 import time
 import uuid
 
+try:
+    from ..research_controller import classify_research_intent
+except ImportError:
+    from research_controller import classify_research_intent
+
 
 class TaskStatus(str, Enum):
     COMPLETED = "completed"
@@ -17,6 +22,7 @@ class TaskStatus(str, Enum):
     NEEDS_CLARIFICATION = "needs_clarification"
     UNSUPPORTED = "unsupported"
     FAILED = "failed"
+    RESEARCH = "research"
 
 
 class StepStatus(str, Enum):
@@ -129,6 +135,13 @@ class CentralReasoningEngine:
         if len(request) > 10_000:
             raise ValueError("Request is too long.")
         safe_history = self._history(history)
+
+        # Research is a separate read-only route. Classify it before ActionBrain
+        # so public-source retrieval can never become a device-action plan.
+        if classify_research_intent(request) is not None:
+            message = "Research request routed to Neha's isolated public-source research controller."
+            task = self._task(request, "research", TaskStatus.RESEARCH, message)
+            return ReasoningResult(message, task)
 
         try:
             proposed = self.action_brain.plan(request, history=safe_history)
