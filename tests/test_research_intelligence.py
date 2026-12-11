@@ -223,7 +223,7 @@ class ClaimEvidenceValidationTests(unittest.TestCase):
         duplicate = EvidencePassage(
             passage_id=passages[0].passage_id, source_id=passages[0].source_id,
             text="Different unrelated evidence is substituted for this passage identifier.",
-            locator="paragraph 2", start_offset=0, end_offset=70,
+            locator="paragraph 2", start_offset=0, end_offset=72,
         )
         accepted, rejected = validate_claim_evidence(
             extract_candidate_claims(passages), [passages[0], duplicate], sources
@@ -383,7 +383,7 @@ class PrivacyAndCitationTests(unittest.TestCase):
         orphan = EvidencePassage(
             passage_id="ev_orphan", source_id="src_not_in_source_ledger",
             text="A factual statement contains enough words to become a candidate.",
-            locator="character offsets 0-68", start_offset=0, end_offset=68,
+            locator="character offsets 0-64", start_offset=0, end_offset=64,
         )
         result = validate_citations(
             ["ev_orphan"], [orphan], sources=self.sources, claims=[],
