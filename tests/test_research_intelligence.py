@@ -398,5 +398,25 @@ class ResearchHardeningRegressionTests(unittest.TestCase):
         self.assertEqual([locator for locator, _ in records], ["PDF page 1", "PDF page 2"])
 
 
+    def test_invalid_port_and_whitespace_urls_are_rejected(self):
+        for url in ("https://example.org:bad/path", "https://example.org/a b"):
+            with self.subTest(url=url):
+                sources, passages, warnings = prepare_evidence([
+                    source(url, "A factual statement contains enough words to become a candidate.")
+                ])
+                self.assertEqual(sources, [])
+                self.assertEqual(passages, [])
+                self.assertTrue(warnings)
+
+    def test_relevance_rejects_missing_question(self):
+        with self.assertRaises(ResearchIntelligenceError):
+            assess_source_relevance("", [], [])
+
+    def test_freshness_rejects_datetime_reference(self):
+        from datetime import datetime, timezone
+        with self.assertRaises(ResearchIntelligenceError):
+            assess_freshness("2026-01-01", as_of=datetime(2026, 1, 10, tzinfo=timezone.utc))
+
+
 if __name__ == "__main__":
     unittest.main()
