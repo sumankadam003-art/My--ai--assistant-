@@ -140,6 +140,31 @@ class WebpageSafetyTests(unittest.TestCase):
                     webpage_reader._request_once("http://example.com/", 1, 10)
         self.assertEqual(caught.exception.code, "page_too_large")
 
+    def test_request_handles_connections_without_exposed_socket(self):
+        class FakeResponse:
+            status = 200
+            def getheaders(self):
+                return [("Content-Type", "text/html")]
+            def read(self, amount=None):
+                return b"<p>Readable</p>"
+
+        class FakeConnection:
+            def __init__(self, *args, **kwargs):
+                pass
+            def request(self, *args, **kwargs):
+                pass
+            def getresponse(self):
+                return FakeResponse()
+            def close(self):
+                pass
+
+        with patch.object(webpage_reader, "_resolve_public_addresses", return_value=["93.184.216.34"]):
+            with patch.object(webpage_reader.http.client, "HTTPConnection", FakeConnection):
+                result = webpage_reader._request_once("http://example.com/", 1, 1024)
+        self.assertEqual(result["body"], b"<p>Readable</p>")
+
+
+
     def test_rejects_private_dns_answers(self):
         records = [
             (None, None, None, None, ("127.0.0.1", 80)),
