@@ -269,5 +269,81 @@ class SafeFetchAndOrchestrationTests(unittest.TestCase):
         self.assertEqual([item.url for item in results], ["https://example.org/page"])
         self.assertEqual(fetch_resource.call_count, 2)
 
+
+class DiscoveryHardeningTests(unittest.TestCase):
+    def test_config_rejects_boolean_and_non_finite_numeric_limits(self):
+        for kwargs in (
+            {"timeout": True},
+            {"timeout": float("nan")},
+            {"min_domain_interval": float("inf")},
+            {"max_resource_bytes": True},
+            {"max_redirects": False},
+            {"max_results": True},
+            {"max_sitemap_depth": True},
+            {"max_sitemap_files": True},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    discovery.DiscoveryConfig(**kwargs)
+
+    def test_discover_bounds_feed_and_sitemap_input_lists(self):
+        engine = discovery.SourceDiscoveryEngine()
+        with self.assertRaises(discovery.DiscoveryError) as feeds:
+            engine.discover("query", feed_urls=["https://example.org/feed"] * 9)
+        self.assertEqual(feeds.exception.code, "source_limit_exceeded")
+        with self.assertRaises(discovery.DiscoveryError) as sitemaps:
+            engine.discover("query", sitemap_urls=["https://example.org/map"] * 9)
+        self.assertEqual(sitemaps.exception.code, "source_limit_exceeded")
+        with self.assertRaises(discovery.DiscoveryError):
+            engine.discover("query", feed_urls="https://example.org/feed")
+
+    def test_adapter_runtime_error_does_not_abort_other_discovery_methods(self):
+        class BrokenAdapter:
+            name = "broken_adapter"
+
+            def search(self, query, limit):
+                raise RuntimeError("private implementation detail")
+
+        class WorkingAdapter:
+            name = "working_adapter"
+
+            def search(self, query, limit):
+                return [candidate("https://example.org/valid", "Valid result")]
+
+        report = discovery.SourceDiscoveryEngine(
+            search_adapters=[BrokenAdapter(), WorkingAdapter()]
+        ).discover("valid", limit=5)
+        self.assertEqual(report.status, "partial")
+        self.assertEqual([item.title for item in report.candidates], ["Valid result"])
+        self.assertEqual(report.errors[0]["code"], "adapter_error")
+        self.assertNotIn("private implementation detail", report.errors[0]["message"])
+
+    @patch("source_discovery._robots_allows", return_value=True)
+    @patch("source_discovery._fetch_public_resource")
+    def test_sitemap_index_traversal_has_a_hard_file_limit(self, fetch_resource, _robots):
+        index = b'<sitemapindex><sitemap><loc>https://example.org/child.xml</loc></sitemap></sitemapindex>'
+        fetch_resource.return_value = {
+            "url": "https://example.org/index.xml",
+            "status": 200,
+            "headers": {"content-type": "application/xml"},
+            "body": index,
+        }
+        engine = discovery.SourceDiscoveryEngine(
+            config=discovery.DiscoveryConfig(max_sitemap_files=1)
+        )
+        with self.assertRaises(discovery.DiscoveryError) as caught:
+            engine.discover_sitemap("https://example.org/index.xml", 5)
+        self.assertEqual(caught.exception.code, "sitemap_limit_reached")
+        self.assertEqual(fetch_resource.call_count, 1)
+
+    def test_domain_spacing_respects_remaining_request_budget(self):
+        with patch("source_discovery._LAST_REQUEST_AT", {"example.org": 100.0}), patch(
+            "source_discovery.time.monotonic", return_value=100.1
+        ), patch("source_discovery.time.sleep") as sleep:
+            with self.assertRaises(discovery.DiscoveryError) as caught:
+                discovery._wait_for_domain("example.org", 1.0, deadline=100.5)
+        self.assertEqual(caught.exception.code, "timeout")
+        sleep.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
