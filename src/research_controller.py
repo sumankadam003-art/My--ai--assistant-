@@ -40,12 +40,12 @@ def classify_research_intent(message: str) -> dict | None:
         return None
     raw = message.strip()
     urls = [item.rstrip(".,;:!?)]}") for item in _URL_RE.findall(raw)]
-    explicit = bool(_RESEARCH_CUES.search(raw))
+    explicit = bool(_RESEARCH_CUES.search(raw) or _OFFICIAL_CUES.search(raw) or _DEEP_CUES.search(raw))
     freshness = bool(_CURRENT_CUES.search(raw))
     if not (explicit or urls):
         if not (
             freshness
-            and re.search(r"\b(what|which|who|when|where|how|find|check|compare|tell me)\b", raw, re.I)
+            and re.search(r"\b(find|check|compare|look up|search|what is the|what are the|who is the|when is the|where is the|how much is|how many)\b", raw, re.I)
         ):
             return None
     mode = "quick"
