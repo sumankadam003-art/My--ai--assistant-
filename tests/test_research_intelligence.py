@@ -324,5 +324,79 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(any("No readable source text" in item for item in analysis.limitations))
 
 
+class ResearchHardeningRegressionTests(unittest.TestCase):
+    def test_boolean_values_are_not_accepted_as_integer_limits(self):
+        for kwargs in (
+            {"max_subquestions": True},
+            {"max_sources": False},
+            {"max_claims": True},
+            {"max_evidence_chars": False},
+        ):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ResearchIntelligenceError):
+                    ResearchLimits(**kwargs)
+
+    def test_claim_extraction_rejects_boolean_and_invalid_min_words(self):
+        passage = EvidencePassage(
+            passage_id="ev_test", source_id="src_test",
+            text="A sufficiently long sentence contains several useful words.",
+            locator="paragraph 1", start_offset=0, end_offset=60,
+        )
+        for kwargs in ({"max_claims": True}, {"min_words": False}, {"min_words": 0}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ResearchIntelligenceError):
+                    extract_candidate_claims([passage], **kwargs)
+
+    def test_model_claim_validation_rejects_boolean_limit(self):
+        with self.assertRaises(ResearchIntelligenceError):
+            validate_model_claims([], [], max_claims=True)
+
+    def test_reasoning_payload_rejects_boolean_character_limit(self):
+        with self.assertRaises(ResearchIntelligenceError):
+            build_research_reasoning_request("Question", [], [], [], max_chars=True)
+
+    def test_citation_validator_rejects_scalar_and_non_iterable_inputs(self):
+        for value in ("ev_test", None):
+            with self.subTest(value=value):
+                with self.assertRaises(ResearchIntelligenceError):
+                    validate_citations(value, [])
+
+    def test_citation_validator_bounds_untrusted_iterables(self):
+        result = validate_citations((f"fake-{index}" for index in range(6000)), [])
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["rejected"][-1], "citation_scan_limit_reached")
+        self.assertLessEqual(len(result["rejected"]), 5001)
+
+    def test_negative_contractions_are_detected_for_conflict_checks(self):
+        from research_intelligence import _polarity, _possible_conflict
+        self.assertTrue(_polarity("The policy doesn't apply to local businesses."))
+        self.assertTrue(_polarity("The policy isn't available to all users."))
+        self.assertTrue(_possible_conflict(
+            "The policy applies to all registered local businesses.",
+            "The policy doesn't apply to all registered local businesses.",
+        ))
+
+    def test_pdf_page_text_has_an_aggregate_character_budget(self):
+        from research_intelligence import _source_text_records
+        records = _source_text_records({
+            "page_texts": [
+                {"page": index + 1, "text": "x" * 10000}
+                for index in range(40)
+            ]
+        })
+        self.assertLessEqual(sum(len(text) for _, text in records), 200000)
+        self.assertLessEqual(len(records), 40)
+
+    def test_invalid_pdf_page_numbers_fall_back_to_safe_sequence(self):
+        from research_intelligence import _source_text_records
+        records = _source_text_records({
+            "page_texts": [
+                {"page": True, "text": "Page text has enough content to remain available."},
+                {"page": -4, "text": "Second page text has enough content to remain available."},
+            ]
+        })
+        self.assertEqual([locator for locator, _ in records], ["PDF page 1", "PDF page 2"])
+
+
 if __name__ == "__main__":
     unittest.main()
