@@ -171,6 +171,10 @@ class ResearchStore:
                 "source_id", "url", "canonical_url", "title", "publisher", "domain",
                 "published_at", "updated_at", "retrieved_at", "content_hash",
                 "source_kind", "retrieval_status", "is_primary_source",
+                "requested_url", "final_url", "source_type", "discovery_method",
+                "discovered_at", "snippet", "description", "author", "http_status",
+                "content_type", "bytes_read", "redirect_count", "rendering_status",
+                "retrieval_error", "relevance_score",
             }),
             "passages": (640, {
                 "passage_id", "source_id", "text", "locator", "start_offset", "end_offset",
