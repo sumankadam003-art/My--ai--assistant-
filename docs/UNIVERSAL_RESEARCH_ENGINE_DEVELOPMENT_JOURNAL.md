@@ -6,7 +6,7 @@ Repository: `sumankadam003-art/My--ai--assistant-`
 
 ## Basic Web Access hardening follow-up
 
-Status: **Implementation committed; final CI verification pending.**
+Status: **Completed and CI-verified.**
 
 ### Audit and fixes
 - Audited the existing bounded HTTP reader before editing; retained its public-IP DNS validation/pinning, TLS verification, redirect checks, response-size caps, content-type restrictions, and no-cookie/no-proxy behavior.
@@ -28,8 +28,9 @@ Status: **Implementation committed; final CI verification pending.**
 - `c2f3b635ab932a1293f4e33394d431a08c0265ff` — test shared deadline across linked pages.
 
 ### CI status
-- GitHub Actions run #808 was started for the latest test commit, but its backend and mobile jobs were cancelled when a newer push superseded the run. The repository secret-file guard passed.
-- Do not mark this hardening follow-up CI-verified until a complete run passes.
+- GitHub Actions run **#811** passed on commit `c45245673a7331437a05406f913a4424ec635fa7`.
+- Backend syntax and regression tests passed; Toolbox pytest passed; mobile TypeScript/Expo/Android validation passed; repository secret-file guard passed.
+- Earlier runs #799–#810 were superseded/cancelled during the sequential implementation commits; run #811 is the final complete verification.
 
 ## Section 3 — Webpage Reading
 
