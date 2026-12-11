@@ -235,3 +235,19 @@ Implementation added on branch work/universal-research-engine-foundation.
 - Repository secret-file guard: passed.
 - The final report-safety tests verify that unsafe URL schemes are not emitted as clickable links and untrusted Markdown text is escaped.
 - Phase 6 implementation is CI-verified. The live Supabase migration has not been applied, and Phase 7 API/chat/mobile integration remains pending.
+
+
+
+## Section 04 — Source Discovery hardening
+
+Audited `src/source_discovery.py` and `tests/test_source_discovery.py` on `work/universal-research-engine-foundation`. The existing source-discovery engine already provided public HTML search adapters, GitHub repository search, RSS/Atom parsing, sitemap traversal, URL canonicalization, public-DNS pinning, TLS verification, robots checks, and partial-failure reporting. The following gaps were found and addressed:
+
+- Discovery configuration now rejects boolean values masquerading as numbers/integers, non-finite time values, and non-boolean robots settings.
+- Source URLs are capped at 8,192 characters. A discovery run accepts at most 8 feed URLs and 8 sitemap URLs.
+- Sitemap-index traversal now has a configurable hard cap (default 25 files), and the limit is reported with any candidates collected so far preserved in the discovery report.
+- Feed/sitemap retrieval now uses one monotonic deadline across redirect hops, address attempts, response headers/body, and per-domain spacing. The standard-library DNS resolver remains non-cancellable; the deadline is checked immediately before and after DNS resolution.
+- Custom adapter exceptions and malformed result sets are isolated, sanitized, and reported without stopping later adapters.
+- Feed and sitemap parsers skip unsafe URLs before consuming the valid-result limit.
+- Added deterministic regression tests for these cases.
+
+The public HTML search adapters remain best-effort and were not tested against live websites. No paid search API, browser execution, whole-web crawl, or guaranteed source coverage was introduced. Final CI verification is pending.
