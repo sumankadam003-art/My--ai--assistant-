@@ -265,7 +265,7 @@ def _request_once(url: str, timeout: float, max_bytes: int, *, deadline: float |
                     "Connection": "close",
                 },
             )
-            if connection.sock is not None:
+            if getattr(connection, "sock", None) is not None:
                 connection.sock.settimeout(_remaining_timeout(timeout, deadline))
             response = connection.getresponse()
             status = response.status
