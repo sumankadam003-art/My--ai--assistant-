@@ -45,6 +45,19 @@ export async function verifyMaintenanceChallenge(
   };
 }
 
+export async function touchMaintenanceSession(accessToken: string): Promise<boolean | null> {
+  if (!API_URL || !accessToken) return null;
+  try {
+    const response = await fetch(API_URL + '/maintenance/session', {
+      headers: { Authorization: 'Bearer ' + accessToken },
+    });
+    if (response.status === 401) return false;
+    return response.ok ? true : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function closeMaintenanceSession(accessToken: string): Promise<void> {
   if (!API_URL || !accessToken) return;
   try {
