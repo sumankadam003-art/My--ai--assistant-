@@ -215,7 +215,7 @@ class LocalOwnerAuth:
             try:
                 for line in env_path.read_text(encoding="utf-8").splitlines():
                     if line.strip().startswith("NEHA_LOGIN_OFFSET="):
-                    raw_offset = line.split("=", 1)[1].strip().strip(chr(34) + "'")
+                        raw_offset = line.split("=", 1)[1].strip().strip(chr(34) + "'")
                         break
             except OSError:
                 pass
