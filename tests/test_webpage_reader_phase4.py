@@ -249,5 +249,71 @@ class PdfReadingTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "invalid_limit")
 
 
+
+class StrictLimitsAndDeadlineTests(unittest.TestCase):
+    def test_html_reader_rejects_non_finite_and_boolean_timeouts(self):
+        for timeout in (True, False, float("nan"), float("inf"), float("-inf"), 0, 61):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(WebpageReadError) as caught:
+                    webpage_reader.read_webpage("https://example.org", timeout=timeout)
+                self.assertEqual(caught.exception.code, "invalid_limit")
+
+    def test_html_reader_rejects_boolean_integer_limits(self):
+        for kwargs in ({"max_bytes": True}, {"max_bytes": False},
+                       {"max_redirects": True}, {"max_redirects": False}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(WebpageReadError) as caught:
+                    webpage_reader.read_webpage("https://example.org", **kwargs)
+                self.assertEqual(caught.exception.code, "invalid_limit")
+
+    def test_pdf_reader_rejects_non_finite_timeout_and_boolean_limits(self):
+        for kwargs in ({"timeout": float("nan")}, {"timeout": True},
+                       {"max_bytes": True}, {"max_pages": True},
+                       {"max_chars": True}, {"max_redirects": True}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(WebpageReadError) as caught:
+                    webpage_reader.read_pdf("https://example.org/report.pdf", **kwargs)
+                self.assertEqual(caught.exception.code, "invalid_limit")
+
+    def test_linked_page_reader_validates_timeout_and_boolean_limits(self):
+        page = {"url": "https://example.org/start", "links": []}
+        for kwargs in ({"timeout": float("nan")}, {"timeout": True},
+                       {"max_bytes": True}, {"max_pages": True}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(WebpageReadError) as caught:
+                    webpage_reader.read_linked_pages(page, **kwargs)
+                self.assertEqual(caught.exception.code, "invalid_limit")
+
+    def test_expired_deadline_stops_before_dns_lookup(self):
+        with patch.object(webpage_reader.time, "monotonic", return_value=10):
+            with patch.object(webpage_reader, "_resolve_public_addresses") as resolve:
+                with self.assertRaises(WebpageReadError) as caught:
+                    webpage_reader._request_once(
+                        "https://example.org/", 5, 1024, deadline=9
+                    )
+        self.assertEqual(caught.exception.code, "timeout")
+        resolve.assert_not_called()
+
+    def test_redirects_share_one_total_deadline(self):
+        response = {
+            "url": "https://example.org/final",
+            "status": 200,
+            "headers": {"content-type": "text/html"},
+            "body": b"<html><body><p>Final page text</p></body></html>",
+        }
+        with patch.object(webpage_reader.time, "monotonic", return_value=100):
+            with patch.object(
+                webpage_reader, "_request_once",
+                side_effect=[{"redirect": "https://example.org/final"}, response],
+            ) as request:
+                page = webpage_reader.read_webpage("https://example.org/start", timeout=5)
+        self.assertEqual(page["redirect_count"], 1)
+        first_deadline = request.call_args_list[0].kwargs["deadline"]
+        second_deadline = request.call_args_list[1].kwargs["deadline"]
+        self.assertEqual(first_deadline, second_deadline)
+        self.assertEqual(first_deadline, 105)
+
+
+
 if __name__ == "__main__":
     unittest.main()
