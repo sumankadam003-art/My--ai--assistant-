@@ -122,7 +122,7 @@ Verification: GitHub Actions run #758, final implementation commit `91b883b1bec6
 - [x] Validate timeout values as finite numeric values and reject booleans; validate integer limits without accepting booleans.
 - [x] Apply one monotonic deadline across HTTP redirects and linked-page retrieval, passing only the remaining budget to each linked page.
 - [x] Add regression tests for socket-less connection adapters and linked-page deadline sharing. Existing Phase 4 tests cover strict limits and redirect deadline reuse.
-- [ ] Obtain a complete passing GitHub Actions run for the final hardening commits. Run #808 was cancelled by a newer push; only the secret-file guard completed successfully.
+- [x] Obtain a complete passing GitHub Actions run for the final hardening commits. GitHub Actions run #811 passed backend syntax/regression tests, Toolbox pytest, mobile TypeScript/Expo/Android checks, and repository secret-file guard on commit `c45245673a7331437a05406f913a4424ec635fa7`.
 - [ ] If a strict DNS-resolution deadline is required, select a resolver implementation with a documented cancellable timeout. Python's standard `socket.getaddrinfo()` cannot be portably interrupted; the current implementation checks the deadline immediately before and after resolution.
 
 The source-discovery transport remains separate for bounded RSS/Atom/sitemap and robots-aware feed retrieval; HTML page retrieval continues to use the shared webpage reader. No broad transport rewrite was made.
