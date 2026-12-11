@@ -189,7 +189,7 @@ class ResearchReportingTests(unittest.TestCase):
         self.assertNotIn("](javascript:", built["markdown"])
         self.assertNotIn("](<javascript:", built["markdown"])
         self.assertIn(r"Finding \]\(javascript:", built["markdown"])
-        self.assertIn("URL unavailable", built["markdown"])
+        self.assertIn("No validated source passage", built["markdown"])
 
     def test_report_rejects_non_text_summary(self):
         with self.assertRaises(ResearchReportingError):
