@@ -274,8 +274,9 @@ def _request_once(url: str, timeout: float, max_bytes: int, *, deadline: float |
             headers = {key.lower(): value for key, value in response.getheaders()}
             if status in {301, 302, 303, 307, 308}:
                 location = headers.get("location")
-                if getattr(connection, "sock", None) is not None:
-                    connection.sock.settimeout(_remaining_timeout(timeout, deadline))
+                sock = getattr(connection, "sock", None)
+                if sock is not None:
+                    sock.settimeout(_remaining_timeout(timeout, deadline))
                 response.read(min(max_bytes, 8192))
                 return {"redirect": urljoin(normalized, location) if location else None}
             if status < 200 or status >= 300:
@@ -293,8 +294,9 @@ def _request_once(url: str, timeout: float, max_bytes: int, *, deadline: float |
                         raise WebpageReadError("The webpage exceeded the configured size limit.", "page_too_large")
                 except ValueError:
                     raise WebpageReadError("The webpage returned an invalid content length.", "invalid_response")
-            if getattr(connection, "sock", None) is not None:
-                connection.sock.settimeout(_remaining_timeout(timeout, deadline))
+            sock = getattr(connection, "sock", None)
+            if sock is not None:
+                sock.settimeout(_remaining_timeout(timeout, deadline))
             body = response.read(max_bytes + 1)
             _remaining_timeout(timeout, deadline)
             if len(body) > max_bytes:
