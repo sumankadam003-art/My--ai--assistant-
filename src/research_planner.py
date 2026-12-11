@@ -82,7 +82,7 @@ class LocalModelProposalProvider:
             raise ResearchPlanningError("The local planner endpoint is invalid.") from None
         if (
             parsed.scheme not in {"http", "https"}
-            or host not in {"127.0.0.1", "localhost", "::1"}
+            or host not in {"127.0.0.1", "::1"}
             or parsed.username or parsed.password or parsed.query or parsed.fragment
             or (port is not None and not 1 <= port <= 65535)
         ):
@@ -137,7 +137,12 @@ class LocalModelProposalProvider:
                 raise ResearchPlanningError("The local planner returned an invalid response.")
             raw = raw.strip()
             if raw.startswith("```"):
-                raw = re.sub(r"^\`\`\`(?:json)?\s*|\s*\`\`\`$", "", raw, flags=re.I)
+                lines = raw.splitlines()
+                if lines and lines[0].lstrip().startswith("```"):
+                    lines = lines[1:]
+                if lines and lines[-1].strip() == "```":
+                    lines = lines[:-1]
+                raw = "\n".join(lines).strip()
             result = json.loads(raw)
             if not isinstance(result, dict):
                 raise ResearchPlanningError("The local planner response must be a JSON object.")
@@ -214,9 +219,9 @@ class ResearchPlanner:
         if self._configuration_warning:
             limitations.append("The configured local planner endpoint was invalid; deterministic planning was used.")
             strategy = "deterministic_fallback"
-        elif self.proposal_provider is None and mode == "deep":
+        elif mode == "deep" and self.proposal_provider is None:
             limitations.append("No local model planner is configured; a deterministic topic-facet plan was used.")
-        if self.proposal_provider is not None:
+        if self.proposal_provider is not None and mode == "deep":
             try:
                 proposal = self.proposal_provider(question, mode, self.max_subquestions)
                 if not isinstance(proposal, dict):
