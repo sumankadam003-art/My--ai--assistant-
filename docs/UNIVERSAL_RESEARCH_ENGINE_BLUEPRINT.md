@@ -338,7 +338,9 @@ Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commi
 ### Claim extraction and verification boundary
 - The baseline extractor identifies sentence candidates deterministically. This is candidate extraction, not a claim that every sentence is factual or true.
 - Optional provider-proposed claims are accepted only when a supplied quotation matches a real retrieved passage after whitespace normalization and the claim's key lexical terms, numbers, and negation are anchored to that quotation. Source identity and passage linkage are derived from matched evidence, not trusted from provider output. This is a conservative lexical guard, not semantic entailment verification.
-- Citation validation rejects passage IDs that do not exist in the current evidence set.
+- Claim evidence validation checks deterministic claim IDs, every linked passage ID, unique/unambiguous passage identity, valid passage offsets, a known source-ledger record, source URL/domain consistency, retrieval status, and whether the passage contains or conservatively lexically anchors the claim. A claim with any invalid evidence link is rejected as a whole.
+- Strict citation validation can validate passage IDs alone for legacy callers, or require source and claim records for provenance-aware validation. The strict mode rejects orphaned passages, ambiguous identifiers, failed/blocked/unsupported retrievals, malformed source URLs, and unsupported claim-to-passage links.
+- Report generation independently revalidates source URLs/domains, passage identity/offsets, and claim-to-passage support. Invalid citations are omitted; partially valid citation lists are labelled partial; failed source records remain visible in the source ledger but cannot support findings.
 - Evidence support labels distinguish single-source support, multiple-domain appearance, possible conflict, and unsupported claims. Multiple domains do not prove editorial independence or truth.
 - Conflict detection is deliberately conservative and heuristic: it flags lexically similar statements with differing numeric tokens or negation. It does not claim full semantic contradiction detection.
 
