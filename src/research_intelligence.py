@@ -505,6 +505,142 @@ def prepare_evidence(
     return sources, passages, limitations
 
 
+
+def claim_is_supported_by_passage(claim_text: str, passage_text: str) -> bool:
+    """Check traceability to a passage; lexical anchoring is not semantic entailment."""
+    claim = _clean_text(claim_text, 700)
+    passage = _clean_text(passage_text, 4000)
+    if not claim or not passage:
+        return False
+    normalized_claim = _normalise(claim)
+    normalized_passage = _normalise(passage)
+    return normalized_claim in normalized_passage or _claim_is_lexically_anchored(claim, passage)
+
+
+def validate_claim_evidence(
+    claims: Iterable[ExtractedClaim],
+    passages: Iterable[EvidencePassage],
+    sources: Iterable[ResearchSource],
+    *,
+    max_claims: int = DEFAULT_MAX_CLAIMS,
+    max_passages: int = DEFAULT_MAX_SOURCES * DEFAULT_MAX_PASSAGES_PER_SOURCE,
+) -> tuple[list[ExtractedClaim], list[dict[str, str]]]:
+    """Validate claim IDs, source/passages, and claim-to-passage support links.
+
+    A claim is rejected in full if any cited passage is missing, ambiguous, linked
+    to an unknown source, or does not contain/lexically anchor the claim.
+    """
+    if isinstance(max_claims, bool) or not isinstance(max_claims, int) or not 1 <= max_claims <= 500:
+        raise ResearchIntelligenceError("max_claims must be between 1 and 500.", "invalid_limit")
+    if isinstance(max_passages, bool) or not isinstance(max_passages, int) or not 1 <= max_passages <= 5000:
+        raise ResearchIntelligenceError("max_passages must be between 1 and 5000.", "invalid_limit")
+
+    source_map: dict[str, ResearchSource] = {}
+    ambiguous_sources: set[str] = set()
+    for index, source in enumerate(sources):
+        if index >= DEFAULT_MAX_SOURCES * 2:
+            break
+        if not isinstance(source, ResearchSource) or not source.source_id:
+            continue
+        if not _valid_http_url(source.url) or not _valid_http_url(source.canonical_url):
+            continue
+        if source.source_id in source_map:
+            ambiguous_sources.add(source.source_id)
+        else:
+            source_map[source.source_id] = source
+    for source_id in ambiguous_sources:
+        source_map.pop(source_id, None)
+
+    passage_map: dict[str, EvidencePassage] = {}
+    ambiguous_passages: set[str] = set()
+    for index, passage in enumerate(passages):
+        if index >= max_passages:
+            break
+        if (
+            not isinstance(passage, EvidencePassage)
+            or not isinstance(passage.passage_id, str)
+            or not passage.passage_id
+            or not isinstance(passage.source_id, str)
+            or not isinstance(passage.text, str)
+            or not passage.text.strip()
+            or len(passage.text) > 4000
+            or not isinstance(passage.locator, str)
+            or not passage.locator.strip()
+        ):
+            continue
+        if passage.passage_id in passage_map:
+            ambiguous_passages.add(passage.passage_id)
+        else:
+            passage_map[passage.passage_id] = passage
+    for passage_id in ambiguous_passages:
+        passage_map.pop(passage_id, None)
+
+    accepted: list[ExtractedClaim] = []
+    rejected: list[dict[str, str]] = []
+    seen_claims: set[str] = set()
+    if isinstance(claims, (str, bytes)):
+        raise ResearchIntelligenceError("Claims must be an iterable of claim records.", "invalid_claims")
+    try:
+        iterator = iter(claims)
+    except TypeError:
+        raise ResearchIntelligenceError("Claims must be iterable.", "invalid_claims") from None
+
+    for index, claim in enumerate(iterator):
+        if index >= max_claims * 5:
+            rejected.append({"claim": "", "reason": "claim_scan_limit_reached"})
+            break
+        if len(accepted) >= max_claims:
+            rejected.append({"claim": "", "reason": "claim_limit_reached"})
+            break
+        if not isinstance(claim, ExtractedClaim):
+            rejected.append({"claim": "", "reason": "malformed_claim"})
+            continue
+        claim_text = _clean_text(claim.text, 700)
+        key = _normalise(claim_text)
+        expected_id = "cl_" + _hash(key)[:20] if key else ""
+        if not claim_text or claim.claim_id != expected_id:
+            rejected.append({"claim": claim_text, "reason": "invalid_claim_identity"})
+            continue
+        if key in seen_claims:
+            continue
+        evidence_ids = claim.evidence_passage_ids
+        if not isinstance(evidence_ids, (tuple, list)) or not evidence_ids or len(evidence_ids) > 80:
+            rejected.append({"claim": claim_text, "reason": "missing_or_invalid_evidence_links"})
+            continue
+        valid_ids: list[str] = []
+        failure = None
+        for passage_id in evidence_ids:
+            if not isinstance(passage_id, str) or passage_id in valid_ids:
+                if passage_id in valid_ids:
+                    continue
+                failure = "invalid_evidence_link"
+                break
+            passage = passage_map.get(passage_id)
+            if passage is None or passage.source_id not in source_map:
+                failure = "unknown_or_ambiguous_source_passage"
+                break
+            if not claim_is_supported_by_passage(claim_text, passage.text):
+                failure = "claim_not_supported_by_linked_passage"
+                break
+            valid_ids.append(passage_id)
+        if failure or not valid_ids:
+            rejected.append({"claim": claim_text, "reason": failure or "missing_or_invalid_evidence_links"})
+            continue
+        seen_claims.add(key)
+        accepted.append(ExtractedClaim(
+            claim_id=expected_id,
+            text=claim_text,
+            evidence_passage_ids=tuple(valid_ids),
+            extraction_method=claim.extraction_method if claim.extraction_method in {
+                "sentence_candidate", "provider_proposal_verified"
+            } else "validated_claim",
+            statement_type=claim.statement_type if claim.statement_type in {
+                "source_statement", "opinion_or_qualified_statement", "provider_proposed"
+            } else _statement_type(claim_text),
+        ))
+    return accepted, rejected
+
+
 def extract_candidate_claims(
     passages: Iterable[EvidencePassage],
     *,
@@ -517,10 +653,21 @@ def extract_candidate_claims(
     if isinstance(min_words, bool) or not isinstance(min_words, int) or not 1 <= min_words <= 100:
         raise ResearchIntelligenceError("min_words must be between 1 and 100.", "invalid_limit")
     grouped: dict[str, dict[str, Any]] = {}
-    for passage in passages:
-        if not isinstance(passage, EvidencePassage):
+    sentence_scan_limit = max_claims * 20
+    scanned_sentences = 0
+    for passage_index, passage in enumerate(passages):
+        if passage_index >= max_claims * 10:
+            break
+        if (
+            not isinstance(passage, EvidencePassage)
+            or not isinstance(passage.text, str)
+            or len(passage.text) > 4000
+        ):
             continue
         for sentence in _SENTENCE_RE.split(passage.text):
+            scanned_sentences += 1
+            if scanned_sentences > sentence_scan_limit:
+                break
             candidate = sentence.strip(" \t\r\n•-")
             words = _WORD_RE.findall(candidate)
             if len(words) < min_words or len(candidate) < 25 or len(candidate) > 700:
@@ -536,7 +683,7 @@ def extract_candidate_claims(
                 entry["passages"].append(passage.passage_id)
             if len(grouped) >= max_claims:
                 break
-        if len(grouped) >= max_claims:
+        if len(grouped) >= max_claims or scanned_sentences > sentence_scan_limit:
             break
     claims = []
     for key, item in grouped.items():
@@ -871,7 +1018,12 @@ def validate_citations(
     passages: Iterable[EvidencePassage],
 ) -> dict[str, Any]:
     """Validate that every returned citation points to a passage in this analysis."""
-    valid = {item.passage_id for item in passages if isinstance(item, EvidencePassage)}
+    valid: set[str] = set()
+    for index, item in enumerate(passages):
+        if index >= DEFAULT_MAX_SOURCES * DEFAULT_MAX_PASSAGES_PER_SOURCE:
+            break
+        if isinstance(item, EvidencePassage) and isinstance(item.passage_id, str) and item.passage_id:
+            valid.add(item.passage_id)
     if isinstance(cited_passage_ids, (str, bytes)):
         raise ResearchIntelligenceError("Citation IDs must be a list of IDs.", "invalid_citations")
     try:
@@ -906,7 +1058,12 @@ def analyse_research(
     sources, passages, limitations = prepare_evidence(
         source_records, limits=limits, retrieved_at=retrieved_at,
     )
-    claims = extract_candidate_claims(passages, max_claims=limits.max_claims)
+    candidate_claims = extract_candidate_claims(passages, max_claims=limits.max_claims)
+    claims, rejected_claims = validate_claim_evidence(
+        candidate_claims, passages, sources, max_claims=limits.max_claims,
+    )
+    if rejected_claims:
+        limitations.append(f"{len(rejected_claims)} candidate claims failed evidence-link validation.")
     assessments = assess_claims(claims, passages, sources)
     relevance = assess_source_relevance(question, sources, passages)
     if not sources:
@@ -915,6 +1072,6 @@ def analyse_research(
         limitations.append("No sentence candidates met the extraction rules; this does not mean the sources contain no useful information.")
     return ResearchAnalysis(
         sources=sources, passages=passages, claims=claims,
-        assessments=assessments, relevance=relevance, subquestions=subquestions,
-        limitations=limitations,
+        assessments=assessments, relevance=relevance, rejected_claims=rejected_claims,
+        subquestions=subquestions, limitations=limitations,
     )
