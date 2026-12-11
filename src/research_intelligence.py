@@ -1090,19 +1090,52 @@ def validate_citations(
                 for passage_id in claim.evidence_passage_ids
             }
         else:
-            source_ids = {
-                item.source_id for item in source_list
-                if isinstance(item, ResearchSource)
-                and isinstance(item.source_id, str)
-                and _valid_http_url(item.url)
-                and _valid_http_url(item.canonical_url)
-            }
-            valid = {
-                item.passage_id for item in passage_list
-                if isinstance(item, EvidencePassage)
-                and item.source_id in source_ids
-                and isinstance(item.passage_id, str)
-            }
+            source_map: dict[str, ResearchSource] = {}
+            ambiguous_source_ids: set[str] = set()
+            for item in source_list:
+                if (
+                    not isinstance(item, ResearchSource)
+                    or not isinstance(item.source_id, str)
+                    or not _valid_http_url(item.url)
+                    or not _valid_http_url(item.canonical_url)
+                    or not isinstance(item.domain, str)
+                    or _domain(item.canonical_url) != item.domain
+                    or (
+                        isinstance(item.retrieval_status, str)
+                        and item.retrieval_status in {"failed", "blocked", "unsupported"}
+                    )
+                ):
+                    continue
+                if item.source_id in source_map:
+                    ambiguous_source_ids.add(item.source_id)
+                else:
+                    source_map[item.source_id] = item
+            for source_id in ambiguous_source_ids:
+                source_map.pop(source_id, None)
+            passage_source_map: dict[str, str] = {}
+            ambiguous_passage_ids: set[str] = set()
+            for item in passage_list:
+                if (
+                    not isinstance(item, EvidencePassage)
+                    or not isinstance(item.passage_id, str)
+                    or not isinstance(item.source_id, str)
+                    or item.source_id not in source_map
+                    or not isinstance(item.text, str)
+                    or not item.text.strip()
+                    or len(item.text) > 4000
+                    or isinstance(item.start_offset, bool)
+                    or not isinstance(item.start_offset, int)
+                    or isinstance(item.end_offset, bool)
+                    or not isinstance(item.end_offset, int)
+                    or item.start_offset < 0
+                    or item.end_offset - item.start_offset != len(item.text)
+                ):
+                    continue
+                if item.passage_id in passage_source_map:
+                    ambiguous_passage_ids.add(item.passage_id)
+                else:
+                    passage_source_map[item.passage_id] = item.source_id
+            valid = set(passage_source_map) - ambiguous_passage_ids
     else:
         valid = {
             item.passage_id for item in passage_list
