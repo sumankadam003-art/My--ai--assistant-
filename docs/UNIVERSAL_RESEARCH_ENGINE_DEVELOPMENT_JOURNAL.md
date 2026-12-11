@@ -4,6 +4,33 @@ Last updated: 2026-12-11
 Working branch: `work/universal-research-engine-foundation`
 Repository: `sumankadam003-art/My--ai--assistant-`
 
+## Basic Web Access hardening follow-up
+
+Status: **Implementation committed; final CI verification pending.**
+
+### Audit and fixes
+- Audited the existing bounded HTTP reader before editing; retained its public-IP DNS validation/pinning, TLS verification, redirect checks, response-size caps, content-type restrictions, and no-cookie/no-proxy behavior.
+- Hardened socket timeout application so compatible HTTP connection adapters without a public `sock` attribute do not crash. Applied the guard consistently to request, redirect, and response-body paths.
+- Confirmed strict timeout and integer-limit validation rejects booleans, NaN, infinities, and out-of-range values for HTML, PDF, and linked-page entry points.
+- Confirmed a shared monotonic deadline is propagated through redirect retrieval and linked-page navigation; linked-page reads now receive only the remaining request budget.
+- Added regression coverage for connections without an exposed socket and for one shared deadline across linked-page reads. Existing Phase 4 tests cover non-finite/boolean limits and redirect deadline reuse.
+
+### Scope and limitations
+- DNS resolution uses Python's blocking `socket.getaddrinfo()`. The reader checks the deadline immediately before and after DNS resolution, but the standard resolver call itself cannot be portably interrupted by a per-call timeout. This remains an explicit platform limitation; do not describe the deadline as a hard DNS timeout.
+- Source discovery retains its separate bounded transport for RSS/Atom/sitemap XML and robots-aware feed retrieval. It also delegates HTML page reading to the webpage reader. A broad transport consolidation was not justified as a safe bug fix in this task.
+- No browser JavaScript execution, login/paywall bypass, OCR, or full-web crawling was added.
+
+### Commits
+- `96b78a57c8e57ca66a93f6354c1dee35c67fb6b7` — guard initial socket timeout access.
+- `27f63b074bebd73acd5158d2a356a998252ee6ef` — regression test for connection adapters without a socket attribute.
+- `7e2f93e6b4d3f58416b209010ca572c4e193116b` — guard redirect and body-read socket access.
+- `b0d9c1c4a15c1e250fc76210356c5167954300a4` — use remaining deadline for each linked page.
+- `c2f3b635ab932a1293f4e33394d431a08c0265ff` — test shared deadline across linked pages.
+
+### CI status
+- GitHub Actions run #808 was started for the latest test commit, but its backend and mobile jobs were cancelled when a newer push superseded the run. The repository secret-file guard passed.
+- Do not mark this hardening follow-up CI-verified until a complete run passes.
+
 ## Section 3 — Webpage Reading
 
 Status: **Completed and CI-verified**
