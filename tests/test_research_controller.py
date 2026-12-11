@@ -87,6 +87,18 @@ class ResearchControllerTests(unittest.TestCase):
         self.assertEqual(result["research"]["status"], "failed")
         self.assertTrue(any("No matching official-domain" in item for item in result["research"]["limitations"]))
 
+    def test_deep_research_executes_each_planned_query_and_deduplicates_sources(self):
+        discovery = FakeDiscovery([self._candidate()])
+        result = ResearchController(
+            discovery_engine=discovery, page_reader=self._reader,
+        ).run("Do deep research on an example policy")
+
+        self.assertEqual(len(discovery.calls), 3)
+        self.assertEqual(len(result["research"]["plan"]["subquestions"]), 3)
+        self.assertEqual(len(result["research"]["plan"]["search_queries"]), 3)
+        self.assertEqual(len(result["research"]["sources"]), 1)
+        self.assertIn("deterministic topic-facet plan", " ".join(result["research"]["limitations"]))
+
     def test_failed_page_is_not_cited(self):
         discovery = FakeDiscovery([self._candidate("https://example.org/fail")])
         def fail_reader(*args, **kwargs):
