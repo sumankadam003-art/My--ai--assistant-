@@ -367,6 +367,32 @@ class PrivacyAndCitationTests(unittest.TestCase):
         self.assertEqual(result["accepted"], [passage_id])
 
 
+    def test_strict_citation_validation_requires_source_and_supported_claim(self):
+        result = validate_citations(
+            [self.passages[0].passage_id, "ev_fabricated"],
+            self.passages,
+            sources=self.sources,
+            claims=self.claims,
+        )
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["accepted"], [self.passages[0].passage_id])
+        self.assertEqual(result["rejected"], ["ev_fabricated"])
+        self.assertEqual(result["validation_mode"], "source_and_claim_provenance")
+
+    def test_strict_citation_validation_rejects_orphaned_source_links(self):
+        orphan = EvidencePassage(
+            passage_id="ev_orphan", source_id="src_not_in_source_ledger",
+            text="A factual statement contains enough words to become a candidate.",
+            locator="character offsets 0-68", start_offset=0, end_offset=68,
+        )
+        result = validate_citations(
+            ["ev_orphan"], [orphan], sources=self.sources, claims=[],
+        )
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["accepted"], [])
+        self.assertEqual(result["rejected"], ["ev_orphan"])
+
+
 class PipelineTests(unittest.TestCase):
     def test_end_to_end_pipeline_is_provider_independent(self):
         analysis = analyse_research(
