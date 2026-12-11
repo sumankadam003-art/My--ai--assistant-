@@ -23,6 +23,8 @@ DEFAULT_MAX_PASSAGES_PER_SOURCE = 80
 DEFAULT_MAX_PASSAGE_CHARS = 1600
 DEFAULT_MAX_CLAIMS = 200
 DEFAULT_MAX_EVIDENCE_CHARS = 24000
+DEFAULT_MAX_SOURCE_CHARS = 200000
+MAX_CITATION_IDS_TO_VALIDATE = 5000
 
 _WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
@@ -113,7 +115,7 @@ class ResearchLimits:
         }
         for name, (low, high) in bounds.items():
             value = getattr(self, name)
-            if not isinstance(value, int) or not low <= value <= high:
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                 raise ResearchIntelligenceError(
                     f"{name} must be between {low} and {high}.", "invalid_limit"
                 )
@@ -244,14 +246,22 @@ def _source_text_records(source: dict[str, Any]) -> list[tuple[str, str]]:
     page_texts = source.get("page_texts")
     if isinstance(page_texts, list) and page_texts:
         output = []
+        remaining = DEFAULT_MAX_SOURCE_CHARS
         for index, item in enumerate(page_texts[:40], start=1):
+            if remaining <= 0:
+                break
             if isinstance(item, dict):
-                text = _clean_text(item.get("text"), 200000)
-                page_number = item.get("page") if isinstance(item.get("page"), int) else index
+                text = _clean_text(item.get("text"), remaining)
+                raw_page = item.get("page")
+                page_number = (
+                    raw_page if isinstance(raw_page, int) and not isinstance(raw_page, bool)
+                    and raw_page > 0 else index
+                )
             else:
-                text, page_number = _clean_text(item, 200000), index
+                text, page_number = _clean_text(item, remaining), index
             if text:
                 output.append((f"PDF page {page_number}", text))
+                remaining -= len(text)
         if output:
             return output
     text = _clean_text(source.get("text"), 200000)
@@ -376,8 +386,10 @@ def extract_candidate_claims(
     min_words: int = 5,
 ) -> list[ExtractedClaim]:
     """Extract deterministic sentence candidates; this is not semantic fact checking."""
-    if not isinstance(max_claims, int) or not 1 <= max_claims <= 500:
+    if isinstance(max_claims, bool) or not isinstance(max_claims, int) or not 1 <= max_claims <= 500:
         raise ResearchIntelligenceError("max_claims must be between 1 and 500.", "invalid_limit")
+    if isinstance(min_words, bool) or not isinstance(min_words, int) or not 1 <= min_words <= 100:
+        raise ResearchIntelligenceError("min_words must be between 1 and 100.", "invalid_limit")
     grouped: dict[str, dict[str, Any]] = {}
     for passage in passages:
         if not isinstance(passage, EvidencePassage):
@@ -439,7 +451,7 @@ def validate_model_claims(
     The quote is checked after whitespace normalization, and source identity is
     derived from the matched passage rather than trusted from model output.
     """
-    if not isinstance(max_claims, int) or not 1 <= max_claims <= 500:
+    if isinstance(max_claims, bool) or not isinstance(max_claims, int) or not 1 <= max_claims <= 500:
         raise ResearchIntelligenceError("max_claims must be between 1 and 500.", "invalid_limit")
     passage_map = {item.passage_id: item for item in passages if isinstance(item, EvidencePassage)}
     accepted: list[ExtractedClaim] = []
@@ -533,7 +545,16 @@ def _numeric_tokens(text: str) -> tuple[str, ...]:
 
 def _polarity(text: str) -> bool:
     tokens = {token.casefold() for token in _WORD_RE.findall(text)}
-    return bool(tokens.intersection({"not", "no", "never", "without", "neither", "didn't", "isn't", "wasn't", "cannot"}))
+    # _WORD_RE splits apostrophe contractions (e.g. "doesn't" -> "doesn", "t"),
+    # so detect the common negative-contraction suffix separately.
+    has_negative_contraction = bool(re.search(
+        r"\\b(?:[a-z]+n['’]t|can['’]t|won['’]t|shan['’]t)\\b",
+        text,
+        re.IGNORECASE,
+    ))
+    return has_negative_contraction or bool(tokens.intersection({
+        "not", "no", "never", "without", "neither", "cannot", "none", "nor",
+    }))
 
 
 def _possible_conflict(left: str, right: str) -> bool:
@@ -663,7 +684,7 @@ def build_research_reasoning_request(
     question = _clean_text(question, 4000)
     if not question:
         raise ResearchIntelligenceError("A research question is required.", "empty_question")
-    if not isinstance(max_chars, int) or not 1000 <= max_chars <= 100000:
+    if isinstance(max_chars, bool) or not isinstance(max_chars, int) or not 1000 <= max_chars <= 100000:
         raise ResearchIntelligenceError("max_chars must be between 1000 and 100000.", "invalid_limit")
     passage_map = {item.passage_id: item for item in passages if isinstance(item, EvidencePassage)}
     source_map = {item.source_id: item for item in sources if isinstance(item, ResearchSource)}
@@ -687,9 +708,10 @@ def build_research_reasoning_request(
                 "locator": passage.locator,
                 "quoted_text": passage.text,
             }
-            block_size = len(str(block))
+            import json
+            block_size = len(json.dumps(block, ensure_ascii=False, separators=(",", ":")))
             if used + block_size > max_chars:
-                break
+                continue
             evidence.append(block)
             used += block_size
         if used >= max_chars:
@@ -721,10 +743,18 @@ def validate_citations(
 ) -> dict[str, Any]:
     """Validate that every returned citation points to a passage in this analysis."""
     valid = {item.passage_id for item in passages if isinstance(item, EvidencePassage)}
-    supplied = list(cited_passage_ids) if not isinstance(cited_passage_ids, (str, bytes)) else []
+    if isinstance(cited_passage_ids, (str, bytes)):
+        raise ResearchIntelligenceError("Citation IDs must be a list of IDs.", "invalid_citations")
+    try:
+        iterator = iter(cited_passage_ids)
+    except TypeError:
+        raise ResearchIntelligenceError("Citation IDs must be iterable.", "invalid_citations") from None
     accepted = []
     rejected = []
-    for item in supplied:
+    for index, item in enumerate(iterator):
+        if index >= MAX_CITATION_IDS_TO_VALIDATE:
+            rejected.append("citation_scan_limit_reached")
+            break
         if isinstance(item, str) and item in valid:
             if item not in accepted:
                 accepted.append(item)
