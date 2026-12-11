@@ -354,3 +354,33 @@ Completed the full Evidence Collection section in one implementation sequence on
 - Full GitHub Actions run #886 passed on commit f19ec745c551aabeb331497cb870304cfee81d08: 519 backend tests, 86 Toolbox tests, mobile TypeScript/Expo/Android checks, and repository secret-file guard.
 - The retrieval budget is cooperative, not a hard real-time guarantee: Python's standard blocking DNS resolver cannot be portably interrupted. CI uses deterministic fixtures; live website retrieval, live Supabase persistence, and actual Android runtime testing remain outside this verification.
 - No changes were made to provider routing/sharing permissions, chat-memory behavior, owner authentication policy, action authorization, or device-action execution.
+
+
+## Section 10 — Mobile Experience and Final Testing (implementation follow-up)
+
+### Task 10.1 — Research progress
+- Added a visible in-chat research-in-progress indicator for explicit research requests while the authenticated /chat request is outstanding.
+- The indicator deliberately reports only that the request is running; it does not invent intermediate stages because the current research controller executes synchronously and does not stream stage events.
+- The indicator clears on success, request failure, timeout, or authentication handoff.
+
+### Task 10.3 — Structured research reports
+- Extended the mobile message model to retain the structured research response.
+- Added native report rendering for summary, research mode/time, candidate findings, evidence assessments, citation links, supporting excerpts, unresolved questions, and limitations.
+- Citation and source links are restricted to valid HTTP(S) URLs with a hostname and no embedded credentials. Failed or unsafe URLs are not made clickable.
+- Existing plain-text reply and source list remain available for backward compatibility.
+
+### Task 10.4 — Automated regression coverage
+- Added an authenticated /chat API regression test proving that structured research report metadata is returned unchanged alongside the existing reply/route contract, without creating a device-action pending plan.
+- Existing research routing/security tests continue to cover ActionBrain isolation, ordinary-chat behavior, untrusted page content, citation validation, and bounded retrieval.
+- GitHub Actions is the authoritative automated verification for backend regression, Toolbox, TypeScript, Expo Android project generation/autolinking, and repository secret-file hygiene.
+- CI does not execute the app on a physical Android device, perform live website retrieval, or apply the Supabase migration. Those remain explicit external acceptance checks.
+
+### Files changed
+- neha-mobile/src/app/index.tsx
+- test_app_api.py
+
+### Verification status
+- Implementation commits: d693bc9e772fba91156583726c4d4acc3bb0161a (mobile progress/report UI) and b01542063b8fc3951352fe062d7a0ce7fa5cb55b (authenticated API contract regression).
+- Full CI verification is pending at the time of this journal entry. No local Termux execution or physical-device test is claimed.
+- No provider routing/privacy permissions, personal-memory behavior, authentication policy, action authorization, or device-action execution code was changed.
+- No Supabase migration was applied, no live research records were written, and no merge was performed.
