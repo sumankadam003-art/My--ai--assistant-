@@ -233,3 +233,22 @@ A successful TypeScript/Expo/Android prebuild check verifies compilation and pro
 - Run explicit research on the Android app against accessible public websites and inspect report/citation rendering on-device.
 - Verify source links open correctly on Android and the request timeout/partial-result behavior is understandable.
 - Confirm existing ordinary chat, authentication, and device-action approval flows remain unaffected in the running app.
+
+
+## Section 05 — Autonomous Research Planning (implementation follow-up)
+
+Working branch: `work/autonomous-research-planner-2026-12-11`
+
+- [x] Add a dedicated `src/research_planner.py` module; keep planning separate from ActionBrain and device-action execution.
+- [x] Produce bounded, deduplicated subquestions and search queries.
+- [x] Add an optional local-model proposal provider using an OpenAI-compatible loopback endpoint only. Default endpoint: `http://127.0.0.1:8080/v1/chat/completions`; override with `NEHA_RESEARCH_PLANNER_URL`, or disable by setting that variable to an empty string.
+- [x] Keep planner input limited to the research question, mode, and output bound. No chat history, saved memories, credentials, owner identity, or retrieved page text is sent to the planner. No cloud-provider fallback is used.
+- [x] Validate and bound local-model output; fall back to deterministic topic facets when the local model is unavailable or returns unusable output.
+- [x] Execute each planned search query sequentially inside the existing cooperative total retrieval budget and deduplicate canonical source URLs across queries.
+- [x] Add planner tests for bounds, deduplication, invalid modes/limits, loopback-only endpoint validation, deterministic fallback, and mode isolation.
+- [x] Add controller regression coverage proving deep mode executes multiple planned queries and deduplicates overlapping sources.
+- [x] Register the planner test module in GitHub Actions.
+- [ ] Verify the configured local llama-server on the Android/Termux runtime and assess actual plan quality with representative research questions.
+- [ ] Run physical Android acceptance after the planner changes are integrated into the installed app.
+
+**Verification boundary:** Automated CI uses deterministic fixtures. It does not prove that a local llama-server is running, that the configured model generates useful plans, or that live public search and Android runtime behavior work. The default local endpoint is loopback-only; no remote AI provider receives the research question.
