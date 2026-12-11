@@ -252,3 +252,15 @@ Working branch: `work/autonomous-research-planner-2026-12-11`
 - [ ] Run physical Android acceptance after the planner changes are integrated into the installed app.
 
 **Verification boundary:** Automated CI uses deterministic fixtures. It does not prove that a local llama-server is running, that the configured model generates useful plans, or that live public search and Android runtime behavior work. The default local endpoint is loopback-only; no remote AI provider receives the research question.
+
+## Public-access discovery follow-up
+
+- [x] Add anonymous public Crossref works discovery (no account or API key).
+- [x] Add public arXiv Atom query discovery with conservative request spacing.
+- [x] Keep DuckDuckGo HTML out of the default adapter set after a live CAPTCHA challenge; do not bypass challenges or robots restrictions.
+- [x] Preserve abstracts as explicitly partial metadata evidence when a scholarly landing page cannot be read.
+- [x] Distinguish metadata-only abstracts from full HTML/PDF retrieval in source records.
+- [x] Strip repeated "Do deep research on" prefixes from the research question.
+- [ ] Run the updated backend CI suite and inspect all failures before treating this branch as verified.
+- [ ] Test live Crossref/arXiv discovery and full research from Termux; network/provider access may vary by device and region.
+- [ ] Add more public primary-source catalogs and feeds for government statistics, policy, energy, and other non-academic domains. The current no-key profile is not a general web search engine.
