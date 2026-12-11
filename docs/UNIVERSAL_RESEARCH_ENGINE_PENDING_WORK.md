@@ -171,8 +171,29 @@ Known limitations remain: public HTML search interfaces are best-effort and not 
 - [x] Add regression coverage for redirects, metadata retention, failed retrievals, duplicate selection, metadata bounds, and legacy constructor compatibility.
 - [x] GitHub Actions run #843 passed on commit `eddf10ceba6b2402bd9e3b52313726d233939f3d`: backend syntax/regression tests, Toolbox pytest, mobile TypeScript/Expo/Android validation, and repository secret-file guard all passed.
 
-### Remaining evidence-collection tasks
-- [ ] 6.2 Extract claims and supporting passages.
-- [ ] 6.3 Link every claim to its original source.
-- [ ] 6.4 Validate citations against source records and supporting content.
+### 6.2 Claim extraction and supporting passages — complete
+- [x] Extract bounded deterministic sentence candidates from retrieved evidence passages, with stable claim IDs and explicit extraction-method/statement-type labels.
+- [x] Deduplicate repeated candidate statements while retaining every supporting passage ID.
+- [x] Verify optional provider-proposed claims only when the quoted text occurs in a real passage and claim terms, numbers, and negation are anchored to that quotation.
+- [x] Bound candidate scans and reject malformed or unanchored proposals with explicit rejection reasons.
+- [x] Document that this is deterministic candidate extraction and conservative lexical verification, not semantic entailment or a guarantee that a statement is true.
+
+### 6.3 Claim-to-source attribution — complete
+- [x] Require each accepted claim to link to one or more valid evidence passage IDs.
+- [x] Resolve every passage to an identifiable source-ledger record with valid HTTP(S) URLs and matching canonical domain.
+- [x] Reject ambiguous passage IDs, malformed locators/offsets, unknown source IDs, failed/blocked/unsupported sources, and claims unsupported by their linked passage.
+- [x] Derive supporting source IDs and domains from validated passages rather than trusting provider-supplied source metadata.
+- [x] Preserve single-source, multi-domain, possible-conflict, and unsupported labels without claiming that multi-domain appearance proves independent corroboration.
+
+### 6.4 Citation validation — complete
+- [x] Extend citation validation with strict source-and-claim provenance mode while retaining legacy passage-ID-only compatibility.
+- [x] Validate that every cited passage belongs to a valid source record and supports the linked claim.
+- [x] Revalidate citations during JSON/Markdown report generation, including source URL/domain consistency, passage offsets, duplicate/ambiguous IDs, and claim-to-passage support.
+- [x] Omit fabricated, unsupported, unsafe, ambiguous, and failed-source citations; label partial citation lists explicitly.
+- [x] Keep failed retrievals visible in the report source ledger without allowing them to support findings.
+- [x] Persist all bounded source provenance fields through the dedicated research store, with strict field/type/URL/count validation.
+- [x] Add regression tests for unsupported claims, orphaned/ambiguous evidence, malformed offsets/URLs, failed sources, partial citations, report metadata retention, and storage metadata validation.
+- [x] GitHub Actions run #871 passed on commit `88108af41ca82b5a12d4eee771b41b648d704c31`: backend syntax/regression suite, Toolbox pytest, mobile TypeScript/Expo/Android validation, and repository secret-file guard all passed.
+
+**Section 06 — Evidence Collection: complete and CI-verified.** Remaining limits: deterministic candidate extraction and lexical anchoring do not establish semantic entailment or factual truth; live public-source retrieval was not tested by this CI run.
 
