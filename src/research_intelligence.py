@@ -475,6 +475,7 @@ def prepare_evidence(
             content_hash=content_hash,
             source_kind=(
                 "pdf" if any(label.startswith("PDF page") for label, _ in text_records)
+                else "metadata" if metadata["rendering_status"] == "metadata_abstract"
                 else "html" if text_records or (
                     (metadata["content_type"] or "").lower().split(";", 1)[0]
                     in {"text/html", "application/xhtml+xml"}
