@@ -403,3 +403,31 @@ Implemented on `work/autonomous-research-planner-2026-12-11`.
 - GitHub Actions run #911 passed on commit `e80a227d64baf61c9e9322507028503a6634ac2d`: 532 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo/Android project checks, and repository secret-file guard all passed.
 - CI uses deterministic fixtures; no live llama-server call, model-quality evaluation, live website retrieval, or physical Android runtime test is claimed.
 - No Supabase migration was applied, no live research records were written, and no merge was performed.
+
+## Public-access research discovery
+
+Status: implementation added; CI and live Termux verification pending.
+
+### Why this change was needed
+The live Termux test showed DuckDuckGo returned an HTTP 202 human-verification challenge, while Bing RSS and Google News RSS were disallowed by their robots policies. The existing research controller consequently received no source candidates. No CAPTCHA or robots restriction is bypassed.
+
+### Implementation
+- Made Crossref public works metadata and the arXiv Atom query API the default no-key scholarly discovery adapters.
+- Kept DuckDuckGo HTML search available as an explicit adapter method, but removed it from the default adapter set because a human challenge makes it unreliable for unattended research.
+- Kept GitHub repository discovery optional; the research controller continues to set `include_open_repositories=False`.
+- Added bounded parsing of Crossref JSON records and mapped arXiv Atom entries to explicit preprint source types.
+- Added conservative request spacing: at least one second between Crossref requests and three seconds between arXiv requests.
+- If a scholarly landing page is unreadable but an abstract was returned by Crossref/arXiv, the abstract can support a partial report. The source is labelled `metadata` / `metadata_abstract`, and the report explicitly states that the full paper was not retrieved.
+- Repeated deep-research prefixes are stripped so accidental duplicate phrasing does not pollute the plan.
+
+### Scope and limitations
+- Crossref provides scholarly metadata, not full-text article access. Abstracts are present only where deposited.
+- arXiv covers preprints in its subject areas and is not a general-purpose web index.
+- Government, legal, local-news, and other primary-source discovery still needs curated public catalogs/feeds or directly supplied URLs.
+- Robots policy, rate limits, anti-bot controls, paywalls, inaccessible JavaScript pages, and device network conditions can still prevent retrieval.
+- No search API key, paid provider, external AI provider, or conversation-memory payload is introduced by this change.
+
+### Verification plan
+- Run all backend regression tests and mobile checks in GitHub Actions.
+- On Termux, run focused Crossref and arXiv adapter checks, then the end-to-end research controller test.
+- Do not claim live-device or provider availability until those checks actually pass.
