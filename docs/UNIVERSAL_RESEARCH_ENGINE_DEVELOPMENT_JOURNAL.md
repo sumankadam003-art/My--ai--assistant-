@@ -330,3 +330,14 @@ Completed the full Evidence Collection section in one implementation sequence on
 - Multi-domain appearance does not prove editorial independence.
 - CI does not establish that public sources are live or available, nor that source claims are factually true.
 - The separate Supabase migration remains an owner-side deployment step before live cloud persistence is available.
+
+
+## Section 7 — Neha integration (implementation committed; CI pending)
+- Added deterministic research-intent classification in central reasoning. The classifier runs before ActionBrain planning, so read-only research cannot become a device-action plan.
+- Added a separate ResearchController using existing public source discovery, bounded webpage reading, evidence validation, and report generation. Quick, deep, current, official-domain, and user-supplied URL modes have explicit source/page limits and bounded retrieval timeouts.
+- The authenticated existing /chat route returns an additive structured research object while retaining reply, route, and timings fields. No unauthenticated research endpoint was introduced.
+- The mobile SEARCH tile now starts a research-prefixed query. Research replies render source titles, HTTP(S)-validated external links, domain, date availability, retrieval status, and report status.
+- Added mocked tests for intent classification, mode selection, official-domain filtering, failed retrieval, evidence/report structure, ActionBrain bypass, orchestrator routing, and ordinary-chat regression.
+- No provider routing, memory-sharing permissions, owner authentication, action authorization, or device-action execution code was changed.
+- Research persistence remains disabled by default. The existing Supabase migration has not been applied; no live Supabase write was performed. Public HTML search remains best-effort, not a full-web index.
+- CI and final verification pending.

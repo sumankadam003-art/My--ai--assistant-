@@ -197,3 +197,16 @@ Known limitations remain: public HTML search interfaces are best-effort and not 
 
 **Section 06 — Evidence Collection: complete and CI-verified.** Remaining limits: deterministic candidate extraction and lexical anchoring do not establish semantic entailment or factual truth; live public-source retrieval was not tested by this CI run.
 
+
+
+## Section 7 — Integration with Neha
+Status: **Implementation committed; CI verification pending.**
+- [x] Register research as a separate read-only route, not a device-action capability.
+- [x] Route research intent through central reasoning and RequestOrchestrator before ActionBrain planning.
+- [x] Return structured research metadata from the authenticated chat API without removing existing fields.
+- [x] Detect explicit research requests, current-information refresh intent, official-source requests, deep research, and supplied URLs.
+- [x] Implement bounded Quick, Deep, Current, Official Sources, and User URL modes.
+- [x] Render validated HTTP(S) source links and source metadata in the mobile SEARCH/chat interface.
+- [x] Add mocked tests for intent, mode selection, source filtering, failed retrieval, research/action isolation, and ordinary-chat regression.
+- [ ] Run and pass the complete GitHub Actions workflow on the final Section 7 commit.
+- [ ] Apply the Supabase research migration separately before enabling cloud research history. This deployment step is not part of CI and must not be reported as complete.

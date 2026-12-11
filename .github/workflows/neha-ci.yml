@@ -65,6 +65,8 @@ jobs:
               "tests.test_source_discovery",
               "tests.test_research_intelligence",
               "tests.test_research_store",
+              "tests.test_research_controller",
+              "tests.test_research_routing",
           ])
           suite = unittest.TestSuite(
               loader.loadTestsFromName(module) for module in modules
