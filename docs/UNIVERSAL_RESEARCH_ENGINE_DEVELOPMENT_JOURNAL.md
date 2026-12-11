@@ -400,6 +400,6 @@ Implemented on `work/autonomous-research-planner-2026-12-11`.
 
 ### Verification boundary
 - The initial GitHub Actions run #903 passed the backend regression step and mobile checks but was cancelled during Toolbox tests when a newer commit superseded it.
-- GitHub Actions run #905 on the subsequent commit completed backend syntax and regression tests, Toolbox pytest, mobile TypeScript/Expo/Android project checks, and repository secret-file guard successfully. Final verification after documentation updates is pending.
+- GitHub Actions run #911 passed on commit `e80a227d64baf61c9e9322507028503a6634ac2d`: 532 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo/Android project checks, and repository secret-file guard all passed.
 - CI uses deterministic fixtures; no live llama-server call, model-quality evaluation, live website retrieval, or physical Android runtime test is claimed.
 - No Supabase migration was applied, no live research records were written, and no merge was performed.
