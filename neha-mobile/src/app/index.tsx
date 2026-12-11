@@ -4,7 +4,7 @@ import API_URL, { API_CONFIG_ERROR } from '../apiConfig';
 import Constants from 'expo-constants';
 import {
   Alert, Linking, View, Text, TextInput, TouchableOpacity, ScrollView,
-  StyleSheet, StatusBar, KeyboardAvoidingView, Platform, Modal,
+  StyleSheet, StatusBar, KeyboardAvoidingView, Platform, Modal, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getAccessToken, getChallenge, login, logout } from '../auth';
@@ -20,13 +20,69 @@ type ResearchSource = {
   retrieval_status?: string | null;
 };
 
+type ResearchCitation = {
+  title?: string | null;
+  domain?: string | null;
+  url?: string | null;
+  locator?: string | null;
+  quote?: string | null;
+};
+
+type ResearchFinding = {
+  claim_id?: string | null;
+  text: string;
+  assessment?: string | null;
+  assessment_explanation?: string | null;
+  citation_status?: string | null;
+  citations?: ResearchCitation[];
+};
+
+type ResearchPayload = {
+  status?: string;
+  mode?: string;
+  summary?: string | null;
+  generated_at?: string | null;
+  sources?: ResearchSource[];
+  findings?: ResearchFinding[];
+  limitations?: string[];
+  unresolved_questions?: string[];
+  markdown?: string;
+};
+
 type Message = {
   id: string;
   text: string;
   from: 'neha' | 'user';
   researchSources?: ResearchSource[];
   researchStatus?: string;
+  researchReport?: ResearchPayload;
 };
+
+function isSafeResearchUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 4096) return false;
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:')
+      && !!parsed.hostname && !parsed.username && !parsed.password;
+  } catch {
+    return false;
+  }
+}
+
+function isExplicitResearchRequest(value: string): boolean {
+  return /^\s*research\s*:/i.test(value)
+    || /\b(?:deep research|search the web|web search|browse the web|find sources online|look up online)\b/i.test(value);
+}
+
+function researchAssessmentLabel(value?: string | null): string {
+  switch (value) {
+    case 'multiple_source_support': return 'Multiple-source support';
+    case 'single_source_support': return 'Single-source support';
+    case 'conflicting_evidence': return 'Conflicting evidence';
+    case 'unsupported': return 'No validated support';
+    default: return 'Assessment unavailable';
+  }
+}
 
 const nehaReleaseName = String(Constants.expoConfig?.extra?.nehaReleaseName ?? 'Neha 01');
 const nehaAppVersion = Constants.expoConfig?.version ?? 'Unknown';
@@ -44,6 +100,7 @@ export default function HomeScreen() {
   ]);
   const [input, setInput] = useState('');
   const [mode, setMode] = useState('ONLINE');
+  const [researchInProgress, setResearchInProgress] = useState(false);
   const [backendStatus, setBackendStatus] = useState('CHECKING');
   const [loginVisible, setLoginVisible] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
@@ -301,7 +358,9 @@ export default function HomeScreen() {
     }
     setMessages(old => [...old, { id: String(Date.now()), text: value, from: 'user' }]);
     setInput('');
-    setMode('THINKING');
+    const researchRequest = isExplicitResearchRequest(value);
+    setResearchInProgress(researchRequest);
+    setMode(researchRequest ? 'RESEARCHING' : 'THINKING');
     try {
       if (API_CONFIG_ERROR) throw new Error(API_CONFIG_ERROR);
       const history = messages.slice(-40).map(item => ({
@@ -332,7 +391,7 @@ export default function HomeScreen() {
         tool_results?: Array<{ reply?: unknown }>;
         pending_plan?: { plan_id?: string; steps?: Array<{ action?: string; arguments?: Record<string, string> }> };
         launch_url?: unknown;
-        research?: { status?: string; sources?: ResearchSource[] };
+        research?: ResearchPayload;
       } = {};
       try { data = JSON.parse(rawBody); }
       catch { throw new Error(`Neha API returned an invalid response (HTTP ${response.status}).`); }
@@ -355,15 +414,29 @@ export default function HomeScreen() {
         : interpretedToolReply;
       if (!finalReply) throw new Error('Neha API responded, but no user-facing result was available.');
       const researchSources = Array.isArray(data.research?.sources)
-        ? data.research.sources.filter(source =>
-            !!source && typeof source.url === 'string' && /^https?:\/\//i.test(source.url))
+        ? data.research.sources.filter(source => !!source && isSafeResearchUrl(source.url))
         : [];
+      const researchFindings = Array.isArray(data.research?.findings)
+        ? data.research.findings.filter(finding => !!finding && typeof finding.text === 'string')
+          .map(finding => ({
+            ...finding,
+            citations: Array.isArray(finding.citations)
+              ? finding.citations.filter(citation => !!citation && (
+                  typeof citation.title === 'string' || typeof citation.url === 'string'
+                ))
+              : [],
+          }))
+        : [];
+      const researchReport = data.research
+        ? { ...data.research, sources: researchSources, findings: researchFindings }
+        : undefined;
       setMessages(old => [...old, {
         id: String(Date.now()) + '-reply',
         text: finalReply,
         from: 'neha',
         researchSources,
         researchStatus: typeof data.research?.status === 'string' ? data.research.status : undefined,
+        researchReport,
       }]);
       if (data.pending_plan && typeof data.pending_plan.plan_id === 'string' && Array.isArray(data.pending_plan.steps)) {
         const planId = data.pending_plan.plan_id;
@@ -392,6 +465,8 @@ export default function HomeScreen() {
       const detail = error instanceof Error ? error.message : 'Unexpected chat request failure.';
       setMessages(old => [...old, { id: String(Date.now()) + '-error', text: detail, from: 'neha' }]);
       setMode('CHAT ERROR');
+    } finally {
+      setResearchInProgress(false);
     }
   }
 
@@ -582,9 +657,109 @@ export default function HomeScreen() {
                     ))}
                   </View>
                 )}
+                {m.researchReport && (
+                  <View style={{ marginTop: 12, borderTopWidth: 1, borderTopColor: '#31516A', paddingTop: 10 }}>
+                    <Text style={{ color: '#8DDAFF', fontSize: 10, fontWeight: '800', letterSpacing: 1, marginBottom: 7 }}>
+                      RESEARCH REPORT
+                    </Text>
+                    {!!m.researchReport.summary && (
+                      <View style={{ marginBottom: 10 }}>
+                        <Text style={{ color: '#8DDAFF', fontSize: 10, fontWeight: '800', marginBottom: 4 }}>SUMMARY</Text>
+                        <Text style={{ color: '#E2EDF6', fontSize: 12, lineHeight: 18 }}>{m.researchReport.summary}</Text>
+                      </View>
+                    )}
+                    <Text style={{ color: '#7F9AAF', fontSize: 10, marginBottom: 9 }}>
+                      {(m.researchReport.mode || 'research').replace(/_/g, ' ').toUpperCase()}
+                      {m.researchReport.generated_at ? ' · ' + m.researchReport.generated_at : ''}
+                    </Text>
+                    {!!m.researchReport.findings?.length && (
+                      <View style={{ marginBottom: 10 }}>
+                        <Text style={{ color: '#8DDAFF', fontSize: 10, fontWeight: '800', marginBottom: 6 }}>FINDINGS</Text>
+                        {m.researchReport.findings.map((finding, index) => (
+                          <View key={finding.claim_id || 'finding-' + index} style={{ marginBottom: 10 }}>
+                            <Text style={{ color: '#EDF6FF', fontSize: 12, fontWeight: '700', lineHeight: 18 }}>
+                              {index + 1}. {finding.text}
+                            </Text>
+                            <Text style={{ color: '#9AB4C7', fontSize: 10, marginTop: 3 }}>
+                              {researchAssessmentLabel(finding.assessment)}
+                              {finding.citation_status ? ' · ' + finding.citation_status.replace(/_/g, ' ') : ''}
+                            </Text>
+                            {!!finding.assessment_explanation && (
+                              <Text style={{ color: '#9AB4C7', fontSize: 10, lineHeight: 15, marginTop: 3 }}>
+                                {finding.assessment_explanation}
+                              </Text>
+                            )}
+                            {(finding.citations || []).map((citation, citationIndex) => (
+                              <View key={(citation.url || citation.title || 'citation') + '-' + citationIndex}
+                                style={{ marginTop: 5, paddingLeft: 8, borderLeftWidth: 2, borderLeftColor: '#416D89' }}>
+                                {isSafeResearchUrl(citation.url) ? (
+                                  <TouchableOpacity onPress={() => {
+                                    void Linking.openURL(citation.url!).catch(() =>
+                                      Alert.alert('Link unavailable', 'Android could not open this citation.'));
+                                  }}>
+                                    <Text style={{ color: '#BDEBFF', fontSize: 11, fontWeight: '700' }}>
+                                      {citation.title || citation.domain || 'Open cited source'}
+                                    </Text>
+                                  </TouchableOpacity>
+                                ) : (
+                                  <Text style={{ color: '#BDEBFF', fontSize: 11, fontWeight: '700' }}>
+                                    {citation.title || citation.domain || 'Source citation'}
+                                  </Text>
+                                )}
+                                {!!citation.locator && (
+                                  <Text style={{ color: '#7F9AAF', fontSize: 9 }}>{citation.locator}</Text>
+                                )}
+                                {!!citation.quote && (
+                                  <Text style={{ color: '#AFC1CF', fontSize: 10, lineHeight: 15, marginTop: 2 }}>
+                                    “{citation.quote.slice(0, 320)}{citation.quote.length > 320 ? '…' : ''}”
+                                  </Text>
+                                )}
+                              </View>
+                            ))}
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                    {!!m.researchReport.unresolved_questions?.length && (
+                      <View style={{ marginBottom: 8 }}>
+                        <Text style={{ color: '#8DDAFF', fontSize: 10, fontWeight: '800', marginBottom: 4 }}>UNRESOLVED QUESTIONS</Text>
+                        {m.researchReport.unresolved_questions.map((item, index) => (
+                          <Text key={'unresolved-' + index} style={{ color: '#C1CFDA', fontSize: 10, lineHeight: 15, marginBottom: 3 }}>
+                            • {item}
+                          </Text>
+                        ))}
+                      </View>
+                    )}
+                    {!!m.researchReport.limitations?.length && (
+                      <View>
+                        <Text style={{ color: '#8DDAFF', fontSize: 10, fontWeight: '800', marginBottom: 4 }}>LIMITATIONS</Text>
+                        {m.researchReport.limitations.map((item, index) => (
+                          <Text key={'limitation-' + index} style={{ color: '#C1CFDA', fontSize: 10, lineHeight: 15, marginBottom: 3 }}>
+                            • {item}
+                          </Text>
+                        ))}
+                      </View>
+                    )}
+                  </View>
+                )}
               </View>
             </View>
           ))}
+          {researchInProgress && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start',
+              backgroundColor: '#101D2A', borderWidth: 1, borderColor: '#2E5067',
+              borderRadius: 14, padding: 12, marginBottom: 12, maxWidth: '90%' }}>
+              <ActivityIndicator size="small" color="#8DDAFF" />
+              <View style={{ marginLeft: 10, flex: 1 }}>
+                <Text style={{ color: '#8DDAFF', fontSize: 10, fontWeight: '800', letterSpacing: 1 }}>
+                  RESEARCH IN PROGRESS
+                </Text>
+                <Text style={{ color: '#C1CFDA', fontSize: 11, lineHeight: 16, marginTop: 3 }}>
+                  Neha is checking accessible public sources. Findings and citations will appear when this request finishes.
+                </Text>
+              </View>
+            </View>
+          )}
           <Text style={s.disclaimer}>
             {backendStatus}
           </Text>
