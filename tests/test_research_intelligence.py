@@ -379,6 +379,16 @@ class PrivacyAndCitationTests(unittest.TestCase):
         self.assertEqual(result["rejected"], ["ev_fabricated"])
         self.assertEqual(result["validation_mode"], "source_and_claim_provenance")
 
+    def test_source_only_strict_validation_rejects_failed_source(self):
+        from dataclasses import replace
+        failed_source = replace(self.sources[0], retrieval_status="failed")
+        result = validate_citations(
+            [self.passages[0].passage_id], self.passages, sources=[failed_source],
+        )
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["accepted"], [])
+        self.assertEqual(result["validation_mode"], "source_provenance")
+
     def test_strict_citation_validation_rejects_orphaned_source_links(self):
         orphan = EvidencePassage(
             passage_id="ev_orphan", source_id="src_not_in_source_ledger",
