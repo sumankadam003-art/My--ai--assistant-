@@ -345,5 +345,54 @@ class DiscoveryHardeningTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "timeout")
         sleep.assert_not_called()
 
+
+class DiscoveryInputValidationTests(unittest.TestCase):
+    def test_config_requires_boolean_robots_policy(self):
+        with self.assertRaises(ValueError):
+            discovery.DiscoveryConfig(respect_robots_txt="false")
+
+    def test_source_urls_have_a_length_limit(self):
+        with self.assertRaises(discovery.DiscoveryError) as caught:
+            discovery.canonicalize_url("https://example.org/" + "a" * 8200)
+        self.assertEqual(caught.exception.code, "url_too_long")
+
+    def test_feed_parser_continues_after_unsafe_entry_links(self):
+        xml = b"""<rss><channel>
+          <item><title>Unsafe</title><link>javascript:alert(1)</link></item>
+          <item><title>Valid</title><link>https://example.org/valid</link></item>
+        </channel></rss>"""
+        results = discovery._parse_feed(xml, "https://example.org/feed", "now", 1)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].title, "Valid")
+
+    def test_sitemap_parser_skips_unsafe_locations_before_applying_limit(self):
+        xml = b"""<urlset>
+          <url><loc>javascript:alert(1)</loc></url>
+          <url><loc>https://example.org/valid</loc></url>
+        </urlset>"""
+        entries, nested = discovery._parse_sitemap(xml, "https://example.org/map", "now", 1)
+        self.assertEqual(entries, [("https://example.org/valid", None)])
+        self.assertEqual(nested, [])
+
+    def test_invalid_adapter_result_isolated_from_later_adapter(self):
+        class InvalidAdapter:
+            name = "invalid_adapter"
+
+            def search(self, query, limit):
+                return [object()]
+
+        class ValidAdapter:
+            name = "valid_adapter"
+
+            def search(self, query, limit):
+                return [candidate("https://example.org/valid", "Valid")]
+
+        report = discovery.SourceDiscoveryEngine(
+            search_adapters=[InvalidAdapter(), ValidAdapter()]
+        ).discover("valid", limit=5)
+        self.assertEqual(report.status, "partial")
+        self.assertEqual(report.errors[0]["code"], "invalid_adapter_result")
+        self.assertEqual([item.title for item in report.candidates], ["Valid"])
+
 if __name__ == "__main__":
     unittest.main()
