@@ -125,6 +125,16 @@ Use a provider-pluggable approach:
 
 A no-paid-search-key mode may use public sources and direct URLs, but must not promise equivalent coverage, freshness, or reliability to a commercial search index. Do not scrape search result pages in violation of site terms or bypass rate limits, CAPTCHAs, login walls, or paywalls.
 
+### No-key scholarly discovery profile (initial public-access release)
+
+The initial no-key discovery profile uses two public scholarly endpoints as its default query adapters:
+- Crossref REST `/works`: anonymous public access to deposited bibliographic metadata; abstracts are available only when deposited by the publisher/member. Crossref is metadata discovery, not a full-text repository.
+- arXiv Atom query API: public search of arXiv preprints and abstracts. Coverage is strongest in physics, mathematics, computer science and related technical fields; it is not a general web index.
+
+DuckDuckGo HTML is not a default adapter because its public HTML interface may return human-verification challenges. Neha must not solve or bypass those challenges. GitHub repository discovery remains optional and is excluded from ordinary research-controller searches. All endpoints continue to pass through URL validation, public-DNS pinning, TLS checks, robots policy, request spacing, response-size limits, and bounded timeouts.
+
+When a Crossref/arXiv landing page cannot be read but the provider returned an abstract, Neha may use that abstract as explicitly labelled partial metadata evidence. It must not claim to have read the full paper. Reports remain partial in that case. Queries contain only the current research question/subquestion; conversation history, personal memories, owner identity, credentials and device data are not sent.
+
 ### Page reader safety
 - Allow only HTTP and HTTPS.
 - Reject localhost, private, link-local, loopback, reserved, and metadata-service IP destinations; validate DNS results and re-check after redirects to reduce SSRF and DNS-rebinding risk.
