@@ -12,8 +12,8 @@ Final Phase 3 implementation commit: `91b883b1bec6d6b8191b86b02ad57c37bf9429d3`
 - **Phase 4 — Web Browser and Page Reader:** complete and CI-verified. GitHub Actions run #770 passed 395 backend regression tests, 86 Toolbox tests, mobile TypeScript/Expo checks, and repository secret-file guard. Bounded HTML retrieval, controlled same-origin link navigation, bounded public PDF text extraction, and JavaScript-rendering detection are implemented in `src/webpage_reader.py`. PDF extraction uses the pure-Python `pypdf` dependency. OCR, JavaScript execution, and authenticated/paywalled content remain unsupported.
 - **Phase 5 — Research Intelligence:** complete and CI-verified. GitHub Actions run #790 passed on implementation commit `47aa42bb8af95ace28849261bdd6830be0224b29`; backend syntax/regression tests, Toolbox pytest, mobile TypeScript/Expo checks, and repository secret-file guard passed. Provider-independent evidence preparation, claim provenance, quotation/claim anchoring, relevance/freshness indicators, conservative conflict detection, and research-only privacy payload are implemented.
 - **Phase 6 — Research Memory and Reporting:** implementation committed and CI-verified. GitHub Actions run #797 passed 445 backend tests, 86 Toolbox tests, mobile checks, and repository hygiene. Applying the SQL migration to the live Supabase project remains pending.
-- **Phase 7 — Integration with Neha:** pending.
-- **Phase 8 — Security, Testing and Reliability:** ongoing cross-phase requirements; full release verification pending.
+- **Phase 7 — Integration with Neha:** complete and CI-verified on commit `925f8ee1c660be9bfc6b4e20180397738ae60267`; GitHub Actions run #881 passed 513 backend tests, 86 Toolbox tests, mobile checks, and repository secret-file guard.
+- **Phase 8 — Security, Testing and Reliability:** implementation and CI verification complete on commit `f19ec745c551aabeb331497cb870304cfee81d08`; GitHub Actions run #886 passed 519 backend tests, 86 Toolbox tests, mobile TypeScript/Expo/Android checks, and repository secret-file guard. Remaining deployment and live-device checks are explicitly listed as limitations, not claimed as CI coverage.
 
 ## Phase 3 verification checklist
 
@@ -84,23 +84,28 @@ The owner’s existing permission for Neha to share personal information with co
 
 ## Phase 7 — Integration with Neha
 
-- [ ] Register trusted research capabilities without routing through device-action execution.
-- [ ] Integrate with central reasoning and ActionBrain boundaries.
-- [ ] Integrate with the request orchestrator and authenticated API.
-- [ ] Add automatic research-intent and freshness detection.
-- [ ] Add quick, deep, and official-source modes.
-- [ ] Return structured source metadata while preserving existing response fields.
-- [ ] Add clickable source links in the mobile application.
+- [x] Register research as a separate route, not as a device-action capability.
+- [x] Integrate central reasoning and ensure research bypasses ActionBrain planning.
+- [x] Integrate the request orchestrator and authenticated `/chat` API.
+- [x] Add research-intent and freshness detection with ordinary-chat regression coverage.
+- [x] Add quick, deep, current-information, official-source, and user-URL modes.
+- [x] Return structured source metadata while preserving the existing chat response contract.
+- [x] Add clickable, HTTP(S)-validated research source links in the mobile application.
+- [x] Pass GitHub Actions run #881 on commit `925f8ee1c660be9bfc6b4e20180397738ae60267`.
 
 ## Phase 8 — Security, Testing and Reliability
 
-- [ ] Prompt-injection isolation tests.
-- [ ] SSRF, DNS-rebinding, redirect, timeout, and oversized-response tests.
-- [ ] Feed/sitemap and webpage retrieval integration tests.
-- [ ] Evidence attribution and citation validation tests.
-- [ ] Research history tests.
-- [ ] API, ActionBrain, Toolbox, and mobile integration tests.
-- [ ] Full regression and end-to-end verification.
+- [x] Add adversarial prompt-injection boundary tests proving hostile source text remains labelled as untrusted evidence and research reasoning payloads exclude chat history, memories, and credentials.
+- [x] Verify HTTPS connections use the validated/pinned public IP while retaining the original hostname for TLS SNI; existing tests cover private DNS answers, URL validation, redirects, and redirect loops.
+- [x] Retain bounded response-size, timeout, redirect, feed, sitemap, PDF, and webpage-reader regression coverage.
+- [x] Add a cooperative total research retrieval budget, clamp per-page timeouts to remaining budget, stop further fetches when exhausted, and report the limitation. This is not a hard real-time guarantee while the platform resolver is blocked in `getaddrinfo()`.
+- [x] Retain evidence attribution, failed-source exclusion, fabricated-citation rejection, and report revalidation tests.
+- [x] Retain owner-scoped research storage CRUD, input validation, sanitization, and pagination tests. Live Supabase persistence remains disabled until the owner applies and verifies the migration.
+- [x] Add authenticated research API response coverage and retain ActionBrain isolation/routing regression tests.
+- [x] Run the full Toolbox suite and mobile TypeScript/Expo/Android prebuild checks. Research remains deliberately outside device-action/Toolbox execution.
+- [x] Pass full GitHub Actions run #886 on commit `f19ec745c551aabeb331497cb870304cfee81d08`: 519 backend tests, 86 Toolbox tests, mobile checks, and repository secret-file guard.
+
+**Verification boundaries:** CI uses deterministic fixtures; no claim is made that live websites, live Supabase storage, or actual Android runtime interactions were tested. Mobile CI validates TypeScript and Android project/autolinking generation. Actual phone testing remains scheduled for the later Termux integration stage.
 
 ## Release blockers
 
