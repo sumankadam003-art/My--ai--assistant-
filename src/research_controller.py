@@ -83,7 +83,7 @@ def _is_official_url(url: str) -> bool:
 class ResearchController:
     """Execute bounded public-source research without entering action execution."""
 
-    def __init__(self, *, discovery_engine=None, page_reader=None, retrieval_budget_seconds: float = 30.0):
+    def __init__(self, *, discovery_engine=None, page_reader=None, planner=None, retrieval_budget_seconds: float = 30.0):
         if (
             isinstance(retrieval_budget_seconds, bool)
             or not isinstance(retrieval_budget_seconds, (int, float))
@@ -93,6 +93,7 @@ class ResearchController:
             raise ValueError("retrieval_budget_seconds must be finite and between 1 and 60 seconds.")
         self.discovery_engine = discovery_engine
         self.page_reader = page_reader
+        self.planner = planner
         self.retrieval_budget_seconds = float(retrieval_budget_seconds)
 
     def _dependencies(self, *, discovery_timeout: float = 4.0):
@@ -135,6 +136,12 @@ class ResearchController:
         if intent is None:
             raise ValueError("The message is not a research request.")
         question, mode = intent["question"], intent["mode"]
+        try:
+            from .research_planner import ResearchPlanner
+        except ImportError:
+            from research_planner import ResearchPlanner
+        planner = self.planner or ResearchPlanner.from_environment()
+        research_plan = planner.plan(question, mode=mode)
         started = time.monotonic()
         deadline = started + self.retrieval_budget_seconds
         now = datetime.now(timezone.utc).isoformat()
@@ -162,25 +169,49 @@ class ResearchController:
                 for url in intent["urls"]
             ]
         else:
-            query = question
-            if mode == "official_sources":
-                query += " official government primary source"
-            try:
+            seen_candidates = set()
+            query_errors = []
+            queries = list(research_plan.search_queries)
+            if not queries:
+                queries = [question]
+            for query in queries:
+                if mode == "official_sources":
+                    query += " official government primary source"
+                try:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Research retrieval budget exhausted before discovery.")
+                    discovered = engine.discover(
+                        query, include_open_repositories=False,
+                        limit=6 if mode == "deep" else 6,
+                    )
+                    for candidate in list(getattr(discovered, "candidates", []) or []):
+                        candidate_url = (
+                            candidate.get("url", "") if isinstance(candidate, dict)
+                            else getattr(candidate, "url", "")
+                        )
+                        candidate_key = (
+                            candidate.get("canonical_url") or candidate_url
+                            if isinstance(candidate, dict)
+                            else getattr(candidate, "canonical_url", None) or candidate_url
+                        )
+                        if candidate_url and candidate_key not in seen_candidates:
+                            seen_candidates.add(candidate_key)
+                            candidates.append(candidate)
+                    query_errors.extend(list(getattr(discovered, "errors", []) or []))
+                    if getattr(discovered, "status", "completed") == "partial":
+                        discovery_status = "partial"
+                except Exception as error:
+                    query_errors.append({
+                        "method": "public_html_search",
+                        "code": str(getattr(error, "code", type(error).__name__)),
+                        "message": "A planned research query could not be completed.",
+                    })
                 if time.monotonic() >= deadline:
-                    raise TimeoutError("Research retrieval budget exhausted before discovery.")
-                discovered = engine.discover(
-                    query, include_open_repositories=False,
-                    limit=10 if mode == "deep" else 6,
-                )
-                candidates = list(getattr(discovered, "candidates", []) or [])
-                discovery_errors = list(getattr(discovered, "errors", []) or [])
-                discovery_status = getattr(discovered, "status", "completed")
-            except Exception as error:
-                discovery_errors.append({
-                    "method": "public_html_search",
-                    "code": str(getattr(error, "code", type(error).__name__)),
-                    "message": "Public source discovery was unavailable.",
-                })
+                    break
+            discovery_errors = query_errors
+            if discovery_errors and candidates:
+                discovery_status = "partial"
+            elif not candidates and discovery_errors:
                 discovery_status = "failed"
 
         if mode == "official_sources":
@@ -275,7 +306,11 @@ class ResearchController:
             max_claims=80,
             max_evidence_chars=16000,
         )
-        analysis = analyse_research(question, records, limits=limits, retrieved_at=now)
+        analysis = analyse_research(
+            question, records, proposed_subquestions=research_plan.subquestions,
+            limits=limits, retrieved_at=now,
+        )
+        analysis.limitations.extend(list(research_plan.limitations))
         analysis.limitations.extend(limitations)
         built = build_research_report(question, analysis)
         report = built["report"]
@@ -313,6 +348,7 @@ class ResearchController:
             "research": {
                 "status": status,
                 "mode": mode,
+                "plan": research_plan.to_dict(),
                 "refresh_required": intent["refresh_required"],
                 "summary": report.get("summary"),
                 "generated_at": report.get("generated_at"),
