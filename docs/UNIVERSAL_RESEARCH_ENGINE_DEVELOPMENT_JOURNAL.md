@@ -252,3 +252,31 @@ Audited `src/source_discovery.py` and `tests/test_source_discovery.py` on `work/
 - Added deterministic regression tests for these cases.
 
 The public HTML search adapters remain best-effort and were not tested against live websites. No paid search API, browser execution, whole-web crawl, or guaranteed source coverage was introduced. GitHub Actions run **#822** passed on commit `a200f524b3c6641593c4c1f6b2ac5a26e8a884b6`: backend syntax and regression tests, Toolbox pytest, mobile TypeScript/Expo/Android validation, and repository secret-file guard all passed. No real-world website tests were run, as planned.
+
+
+## Section 06.1 — Structured Evidence Source Records
+
+Audited and hardened `src/research_intelligence.py`, `src/webpage_reader.py`, and their regression tests.
+
+### Changes
+- Extended `ResearchSource` additively so existing constructor callers and the legacy `url` field remain compatible.
+- Preserved requested URL, final URL, and canonical URL independently. HTML and PDF reader results now expose the original requested URL even after redirects.
+- Retained bounded discovery metadata (source type, discovery method/time, snippet, description, author, relevance indicator) and retrieval metadata (HTTP status, content type, bytes read, redirect count, rendering status, safe retrieval error code).
+- Kept identifiable failed/unreadable source records in the source ledger with no fabricated content hash or evidence passages.
+- Changed canonical duplicate handling to prefer the successful text-bearing record while retaining useful metadata missing from that record.
+- Added validation and bounds for optional metadata, including rejecting boolean integer values, invalid counts, out-of-range scores, and raw/untrusted error strings.
+- Kept retrieval document kind (HTML/PDF) separate from discovery source type (RSS, search, etc.).
+
+### Regression coverage
+- Added tests for requested/final/canonical URL separation, redirected reader provenance, retained reader/discovery metadata, failed retrieval records, duplicate selection, metadata validation/bounds, and compatibility with the previous `ResearchSource` constructor.
+
+### Verification
+- GitHub Actions run **#843** passed on commit `eddf10ceba6b2402bd9e3b52313726d233939f3d`.
+- Python syntax compilation and full backend regression suite passed.
+- Toolbox pytest passed.
+- Mobile TypeScript/Expo and Android project validation passed.
+- Repository secret-file guard passed.
+- No live website retrieval, Supabase writes, or local Termux tests were claimed.
+- Section 6.1 is complete. Sections 6.2–6.4 remain open.
+- No pull request was created, no branch was merged, and `main` was not changed.
+
