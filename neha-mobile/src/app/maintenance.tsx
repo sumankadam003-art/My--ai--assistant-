@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  closeMaintenanceSession, getMaintenanceChallenge, verifyMaintenanceChallenge,
+  closeMaintenanceSession, getMaintenanceChallenge, touchMaintenanceSession, verifyMaintenanceChallenge,
 } from '../maintenanceAuth';
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -32,6 +32,7 @@ export default function MaintenanceScreen() {
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<string | null>(null);
   const lastActivity = useRef(Date.now());
+  const lastServerTouch = useRef(0);
   const expiring = useRef(false);
 
   const refreshChallenge = useCallback(async () => {
@@ -80,11 +81,18 @@ export default function MaintenanceScreen() {
 
   function noteActivity() {
     if (!sessionToken) return;
-    if (Date.now() - lastActivity.current >= IDLE_TIMEOUT_MS) {
+    const now = Date.now();
+    if (now - lastActivity.current >= IDLE_TIMEOUT_MS) {
       expireSession();
       return;
     }
-    lastActivity.current = Date.now();
+    lastActivity.current = now;
+    if (now - lastServerTouch.current >= 30_000) {
+      lastServerTouch.current = now;
+      void touchMaintenanceSession(sessionToken).then(valid => {
+        if (valid === false) expireSession();
+      });
+    }
   }
 
   async function unlockWorkshop() {
@@ -97,6 +105,7 @@ export default function MaintenanceScreen() {
       setAnswer('');
       setActiveSection(null);
       lastActivity.current = Date.now();
+      lastServerTouch.current = Date.now();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Challenge verification failed.');
     } finally {
