@@ -384,3 +384,22 @@ Completed the full Evidence Collection section in one implementation sequence on
 - Final GitHub Actions run #894 passed on commit c2453dfa6c1256968cb2b25a8eabd89deacae288: 520 backend regression tests, 86 Toolbox pytest tests, mobile TypeScript, Expo Android prebuild/autolinking, and repository secret-file guard all passed. No local Termux execution or physical-device test is claimed.
 - No provider routing/privacy permissions, personal-memory behavior, authentication policy, action authorization, or device-action execution code was changed.
 - No Supabase migration was applied, no live research records were written, and no merge was performed.
+
+
+## Section 05 — Autonomous Research Planning
+
+Implemented on `work/autonomous-research-planner-2026-12-11`.
+
+### Implementation
+- Added `src/research_planner.py` with bounded `ResearchPlan` output, deduplicated subquestions/search queries, strict configuration limits, and deterministic fallback planning.
+- Deep research optionally calls an OpenAI-compatible local model endpoint. The default is `http://127.0.0.1:8080/v1/chat/completions`, matching the local llama-server configuration; `NEHA_RESEARCH_PLANNER_URL` can override it with a loopback-only endpoint or be set empty to disable local inference.
+- The local model receives only the current research question, mode, and maximum subquestion count. No conversation history, saved memories, credentials, owner identity, or retrieved source text is sent. No Gemini/Groq fallback exists.
+- Planner output is untrusted and bounded. Invalid/unavailable local inference falls back to deterministic topic facets.
+- Updated `ResearchController` to execute each planned search query sequentially within the existing cooperative retrieval budget, deduplicate canonical source URLs across queries, pass planned subquestions to evidence analysis, and return the structured plan to the client.
+- Added `tests/test_research_planner.py` and expanded `tests/test_research_controller.py`; registered the new test module in CI.
+
+### Verification boundary
+- The initial GitHub Actions run #903 passed the backend regression step and mobile checks but was cancelled during Toolbox tests when a newer commit superseded it.
+- GitHub Actions run #905 on the subsequent commit completed backend syntax and regression tests, Toolbox pytest, mobile TypeScript/Expo/Android project checks, and repository secret-file guard successfully. Final verification after documentation updates is pending.
+- CI uses deterministic fixtures; no live llama-server call, model-quality evaluation, live website retrieval, or physical Android runtime test is claimed.
+- No Supabase migration was applied, no live research records were written, and no merge was performed.
