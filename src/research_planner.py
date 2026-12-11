@@ -172,6 +172,7 @@ class ResearchPlanner:
             raise ResearchPlanningError("proposal_provider must be callable.")
         self.proposal_provider = proposal_provider
         self.max_subquestions = max_subquestions
+        self._configuration_warning = False
         self.max_search_queries = max_search_queries
 
     @classmethod
@@ -179,11 +180,16 @@ class ResearchPlanner:
         endpoint = os.environ.get("NEHA_RESEARCH_PLANNER_URL", "").strip()
         if not endpoint:
             return cls()
-        provider = LocalModelProposalProvider(
-            endpoint,
-            model=os.environ.get("NEHA_RESEARCH_PLANNER_MODEL", "local-model"),
-        )
-        return cls(proposal_provider=provider)
+        try:
+            provider = LocalModelProposalProvider(
+                endpoint,
+                model=os.environ.get("NEHA_RESEARCH_PLANNER_MODEL", "local-model"),
+            )
+            return cls(proposal_provider=provider)
+        except ResearchPlanningError:
+            planner = cls()
+            planner._configuration_warning = True
+            return planner
 
     @staticmethod
     def _fallback(question: str, mode: str) -> list[str]:
@@ -205,6 +211,11 @@ class ResearchPlanner:
         limitations = []
         proposal = None
         strategy = "deterministic"
+        if self._configuration_warning:
+            limitations.append("The configured local planner endpoint was invalid; deterministic planning was used.")
+            strategy = "deterministic_fallback"
+        elif self.proposal_provider is None and mode == "deep":
+            limitations.append("No local model planner is configured; a deterministic topic-facet plan was used.")
         if self.proposal_provider is not None:
             try:
                 proposal = self.proposal_provider(question, mode, self.max_subquestions)
