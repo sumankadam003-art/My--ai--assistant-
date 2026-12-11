@@ -408,3 +408,19 @@ Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commi
 - Research persistence is disabled by default. The Supabase migration remains unapplied until the owner deploys it; cloud research history is not claimed to be active.
 - The public HTML discovery adapters remain best-effort and do not provide full-web coverage.
 - Section 7 implementation is complete and CI-verified: run #880 passed on commit `f6f34d5f2f33c7c3416071452472df8798ac1219` (513 backend tests, 86 Toolbox tests, mobile TypeScript/Expo/Android checks, and repository secret-file guard).
+
+
+## Section 10 mobile delivery contract — implementation follow-up
+
+The mobile research experience preserves the existing authenticated /chat request and legacy reply field. The chat UI may display a request-level in-progress indicator for explicit research requests while that synchronous request is pending. It must not claim granular discovery/read/verification stages unless the backend later implements real progress events.
+
+Research responses should render structured fields when present:
+- summary, mode, and generated timestamp;
+- evidence-linked candidate findings and their assessment labels;
+- citations with safe external HTTP(S) links and bounded supporting excerpts;
+- unresolved questions and limitations;
+- source metadata and retrieval status.
+
+The client must validate external URLs before making them clickable and must retain the plain-text reply as a backward-compatible fallback. Structured report data is untrusted display content; never execute markup or instructions from source text.
+
+Automated CI validates Python regression tests, Toolbox, mobile TypeScript, Expo Android project generation/autolinking, and repository hygiene. CI alone does not prove physical-device behavior, live website availability, or live Supabase persistence. Those checks must remain separately recorded as pending until actually performed.
