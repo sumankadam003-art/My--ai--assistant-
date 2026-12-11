@@ -239,7 +239,8 @@ class ResearchStore:
                     not isinstance(value, str) or len(value) > maximum
                 ):
                     raise ResearchStoreError("Research source metadata exceeds its allowed type or length.", "invalid_record")
-            if source.get("retrieval_status", "retrieved") not in {
+            retrieval_status = source.get("retrieval_status", "retrieved")
+            if not isinstance(retrieval_status, str) or retrieval_status not in {
                 "retrieved", "partial", "failed", "blocked", "unsupported"
             }:
                 raise ResearchStoreError("Research source retrieval status is invalid.", "invalid_record")
