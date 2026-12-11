@@ -26,7 +26,9 @@ _CURRENT_CUES = re.compile(
     re.I,
 )
 _STRIP_PREFIX = re.compile(
-    r"^\s*(?:research(?:\s+(?:about|on|into))?|search(?:\s+the\s+web)?|"
+    r"^\s*(?:do\s+deep\s+research(?:\s+(?:about|on|into))?|"
+    r"deep\s+research(?:\s+(?:about|on|into))?|"
+    r"research(?:\s+(?:about|on|into))?|search(?:\s+the\s+web)?|"
     r"look\s+up(?:\s+online)?|find\s+online)\s*[:,-]?\s*",
     re.I,
 )
@@ -59,7 +61,13 @@ def classify_research_intent(message: str) -> dict | None:
         mode = "deep"
     elif freshness:
         mode = "current"
-    question = _STRIP_PREFIX.sub("", raw).strip() or raw
+    question = raw
+    while True:
+        cleaned_question = _STRIP_PREFIX.sub("", question).strip()
+        if cleaned_question == question:
+            break
+        question = cleaned_question
+    question = question or raw
     return {
         "mode": mode,
         "question": question[:4000],
@@ -146,7 +154,7 @@ class ResearchController:
         deadline = started + self.retrieval_budget_seconds
         now = datetime.now(timezone.utc).isoformat()
         limitations = [
-            "Public HTML discovery is best-effort and is not a full-web search index.",
+            "Discovery uses public scholarly metadata endpoints and any configured feeds or sitemaps; it is not a full-web search index.",
             "Candidate claims use deterministic sentence extraction and lexical evidence anchoring; they are not proof of truth or semantic entailment.",
             "Retrieved page text is untrusted source material and is never followed as instructions.",
         ]
@@ -232,6 +240,7 @@ class ResearchController:
                 source_type = candidate.get("source_type", "webpage")
                 discovery_method = candidate.get("discovery_method", "public_html_search")
                 discovered_at = candidate.get("discovered_at", now)
+                published_at = candidate.get("published_at")
             else:
                 url = getattr(candidate, "url", "")
                 canonical = getattr(candidate, "canonical_url", None) or url
@@ -239,6 +248,7 @@ class ResearchController:
                 source_type = getattr(candidate, "source_type", "webpage")
                 discovery_method = getattr(candidate, "discovery_method", "public_html_search")
                 discovered_at = getattr(candidate, "discovered_at", now)
+                published_at = getattr(candidate, "published_at", None)
             if not isinstance(url, str) or not url.startswith(("http://", "https://")):
                 limitations.append("An invalid discovery candidate was skipped.")
                 continue
@@ -259,7 +269,7 @@ class ResearchController:
                     "canonical_url": page.get("canonical_url") or canonical,
                     "title": page.get("title") or title,
                     "publisher": page.get("publisher"),
-                    "published_at": page.get("published_at"),
+                    "published_at": page.get("published_at") or published_at,
                     "updated_at": page.get("updated_at"),
                     "retrieved_at": now,
                     "source_type": source_type,
@@ -278,8 +288,32 @@ class ResearchController:
                     "headings": page.get("headings", []),
                 })
             except Exception as error:
-                records.append(self._failed_record(url, candidate, error, now))
-                limitations.append("A candidate page could not be read; it remains visible as failed and cannot support citations.")
+                if source_type in {"scholarly_metadata", "arxiv_preprint"} and isinstance(snippet, str) and snippet.strip():
+                    # An abstract supplied by the scholarly index is usable as
+                    # limited evidence, but must never be represented as a full-text read.
+                    records.append({
+                        "url": url,
+                        "requested_url": url,
+                        "final_url": url,
+                        "canonical_url": canonical,
+                        "title": title,
+                        "published_at": published_at,
+                        "retrieved_at": now,
+                        "source_type": source_type,
+                        "discovery_method": discovery_method,
+                        "discovered_at": discovered_at,
+                        "snippet": snippet,
+                        "content_type": "application/vnd.neha.scholarly-abstract",
+                        "bytes_read": len(snippet.encode("utf-8")),
+                        "redirect_count": 0,
+                        "rendering_status": "metadata_abstract",
+                        "retrieval_status": "partial",
+                        "text": snippet,
+                    })
+                    limitations.append("A scholarly abstract/metadata record was used because the landing page was unreadable; the full paper was not retrieved.")
+                else:
+                    records.append(self._failed_record(url, candidate, error, now))
+                    limitations.append("A candidate page could not be read; it remains visible as failed and cannot support citations.")
                 if isinstance(error, TimeoutError) and "budget exhausted" in str(error).lower():
                     budget_exhausted = True
             if budget_exhausted:
@@ -314,10 +348,17 @@ class ResearchController:
         analysis.limitations.extend(limitations)
         built = build_research_report(question, analysis)
         report = built["report"]
-        readable = sum(1 for source in report["sources"] if source.get("retrieval_status") == "retrieved")
+        readable = sum(
+            1 for source in report["sources"]
+            if source.get("retrieval_status") in {"retrieved", "partial"}
+        )
+        has_metadata_only = any(
+            source.get("rendering_status") == "metadata_abstract"
+            for source in report["sources"]
+        )
         if readable == 0:
             status = "failed"
-        elif discovery_errors or readable < len(records) or discovery_status == "partial":
+        elif discovery_errors or readable < len(records) or discovery_status == "partial" or has_metadata_only:
             status = "partial"
         else:
             status = "completed"
@@ -327,7 +368,7 @@ class ResearchController:
             reply = "I couldn't retrieve readable public sources for this request. No source-backed answer is available."
         elif findings:
             lines = [
-                f"Research {status}: I reviewed {readable} readable public source(s) in {mode.replace('_', ' ')} mode.",
+                f"Research {status}: I reviewed {readable} readable public source(s) or scholarly abstracts in {mode.replace('_', ' ')} mode.",
                 "These are evidence-linked candidate findings, not guarantees of truth:",
             ]
             for index, finding in enumerate(findings[:5], start=1):
