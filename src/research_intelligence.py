@@ -68,12 +68,14 @@ def _valid_http_url(value: Any) -> bool:
         return False
     try:
         parts = urlsplit(value)
+        port = parts.port
         return (
             parts.scheme.lower() in {"http", "https"}
             and bool(parts.hostname)
             and parts.username is None
             and parts.password is None
-            and not any(ord(char) < 32 for char in value)
+            and (port is None or 1 <= port <= 65535)
+            and not any(char.isspace() or ord(char) < 32 for char in value)
         )
     except ValueError:
         return False
@@ -505,6 +507,8 @@ def assess_source_relevance(
     passages: Iterable[EvidencePassage],
 ) -> list[SourceRelevance]:
     """Expose transparent lexical overlap; this is not semantic relevance or trust."""
+    if not isinstance(question, str) or not question.strip():
+        raise ResearchIntelligenceError("A research question is required.", "empty_question")
     query_terms = tuple(sorted({token.casefold() for token in _WORD_RE.findall(_normalise(question)) if len(token) > 2}))
     passage_map: dict[str, list[str]] = {}
     for passage in passages:
@@ -627,6 +631,8 @@ def assess_freshness(
     as_of: date | None = None,
 ) -> dict[str, Any]:
     """Label age transparently; age is not a reliability or truth score."""
+    if as_of is not None and (not isinstance(as_of, date) or isinstance(as_of, datetime)):
+        raise ResearchIntelligenceError("as_of must be a calendar date.", "invalid_date")
     reference = as_of or datetime.now(timezone.utc).date()
     published = _parse_date(published_at)
     updated = _parse_date(updated_at)
