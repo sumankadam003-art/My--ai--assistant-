@@ -124,6 +124,8 @@ class DiscoveryConfig:
                 raise ValueError(f"{name} must be an integer between {minimum} and {maximum}.")
         if isinstance(self.min_domain_interval, bool) or not isinstance(self.min_domain_interval, (int, float)) or not math.isfinite(self.min_domain_interval) or not 0 <= self.min_domain_interval <= 10:
             raise ValueError("min_domain_interval must be a finite number between 0 and 10 seconds.")
+        if not isinstance(self.respect_robots_txt, bool):
+            raise ValueError("respect_robots_txt must be a boolean.")
 
 
 class SearchAdapter(Protocol):
@@ -195,6 +197,8 @@ def _validate_public_url(url: str) -> tuple[str, str, str, int, str]:
     if not isinstance(url, str) or not url.strip():
         raise DiscoveryError("A non-empty HTTP(S) URL is required.", "invalid_url")
     raw = url.strip()
+    if len(raw) > 8192:
+        raise DiscoveryError("The source URL exceeds the configured length limit.", "url_too_long")
     if any(ord(char) <= 0x20 or ord(char) == 0x7f for char in raw):
         raise DiscoveryError("The URL contains whitespace or control characters.", "invalid_url")
     try:
@@ -619,7 +623,9 @@ def _parse_feed(body: bytes, base_url: str, discovered_at: str, limit: int) -> l
     else:
         raise DiscoveryError("The XML document is not a recognized RSS or Atom feed.", "invalid_feed")
     results = []
-    for entry in entries[:limit]:
+    for entry in entries:
+        if len(results) >= limit:
+            break
         title = _child_text(entry, {"title"})
         link = _feed_link(entry) or _child_text(entry, {"link"})
         if not link:
@@ -662,13 +668,25 @@ def _parse_sitemap(body: bytes, base_url: str, discovered_at: str, limit: int):
             loc = _child_text(item, {"loc"})
             lastmod = _child_text(item, {"lastmod"})
             if loc:
+                try:
+                    canonicalize_url(urljoin(base_url, loc))
+                except DiscoveryError:
+                    continue
                 entries.append((urljoin(base_url, loc), lastmod))
+                if len(entries) >= limit:
+                    break
     elif root_name == "sitemapindex":
         for item in list(root):
             if _local_name(item.tag) == "sitemap":
                 loc = _child_text(item, {"loc"})
                 if loc:
+                    try:
+                        canonicalize_url(urljoin(base_url, loc))
+                    except DiscoveryError:
+                        continue
                     nested.append(urljoin(base_url, loc))
+                    if len(nested) >= limit:
+                        break
     else:
         raise DiscoveryError("The XML document is not a sitemap.", "invalid_sitemap")
     return entries[:limit], nested[:limit]
@@ -917,7 +935,15 @@ class SourceDiscoveryEngine:
         for method, operation in methods:
             report.methods_attempted.append(method)
             try:
-                collected.extend(operation())
+                adapter_results = operation()
+                if not isinstance(adapter_results, list) or any(
+                    not isinstance(item, SourceCandidate) for item in adapter_results
+                ):
+                    raise DiscoveryError(
+                        "The discovery adapter returned an invalid result set.",
+                        "invalid_adapter_result",
+                    )
+                collected.extend(adapter_results[:count])
             except DiscoveryError as error:
                 collected.extend(error.partial_results)
                 report.errors.append({
