@@ -277,6 +277,56 @@ Audited and hardened `src/research_intelligence.py`, `src/webpage_reader.py`, an
 - Mobile TypeScript/Expo and Android project validation passed.
 - Repository secret-file guard passed.
 - No live website retrieval, Supabase writes, or local Termux tests were claimed.
-- Section 6.1 is complete. Sections 6.2–6.4 remain open.
+- At the time of this 6.1-only checkpoint, sections 6.2–6.4 remained open; see the final Section 6 record below.
 - No pull request was created, no branch was merged, and `main` was not changed.
 
+
+
+## Section 06 — Evidence Collection (6.1–6.4 complete)
+
+Completed the full Evidence Collection section in one implementation sequence on `work/universal-research-engine-foundation`. This includes the earlier structured source-record work and the subsequent claim, source-attribution, citation, report, and persistence hardening.
+
+### 6.1 Structured source records
+- Preserved requested, final, and canonical URLs independently while retaining the legacy `url` field as the final/read URL.
+- Retained discovery metadata and webpage/PDF retrieval metadata, including safe status/error information.
+- Kept identifiable failed/unreadable sources in the source ledger without fabricating passages or content hashes.
+- Canonical duplicates now prefer successful text-bearing records while retaining useful discovery metadata.
+- Added strict type/length bounds and regression tests.
+
+### 6.2 Claim extraction and supporting passages
+- Bounded deterministic sentence-candidate extraction produces stable claim IDs and retains all matching supporting passage IDs.
+- Provider-proposed claims require a quote found in retrieved evidence and lexical, numeric, and negation anchoring.
+- Candidate scans and proposal processing are bounded; malformed, fabricated, and unanchored claims are rejected with reasons.
+- Candidate extraction is explicitly not semantic fact-checking or a truth guarantee.
+
+### 6.3 Claim-to-source attribution
+- Added `validate_claim_evidence()` to verify claim identity, every evidence link, passage structure/offsets, source-ledger membership, URL/domain consistency, and retrieval eligibility.
+- Claims with missing, ambiguous, orphaned, failed-source, or unsupported passage links are rejected as a whole.
+- Supporting source IDs/domains are derived from validated passages, not trusted provider-supplied metadata.
+- Assessment labels remain conservative: single-source, multi-domain appearance, possible conflict, or unsupported.
+
+### 6.4 Citation validation and reporting
+- Extended `validate_citations()` with source-only and strict source-plus-claim provenance modes while preserving legacy identifier-only behavior.
+- Report generation now independently checks source URLs/domains, passage offsets and uniqueness, claim-to-passage support, and retrieval status.
+- Unsafe, fabricated, ambiguous, unsupported, and failed-source citations are omitted. Partially valid citation lists are explicitly labelled.
+- Failed source records remain visible in the report source ledger but cannot support findings.
+- JSON/Markdown reports retain source discovery and retrieval metadata.
+- Updated `research_store.py` to accept and validate the complete bounded source-provenance schema, including URL, status, count, and relevance metadata.
+
+### Regression coverage and verification
+- Added regression tests for unsupported claim links, orphaned and ambiguous passages, strict citation modes, failed sources, partial citations, malformed URLs/offsets, report source metadata, and storage metadata validation.
+- GitHub Actions run **#871** passed on commit `88108af41ca82b5a12d4eee771b41b648d704c31`.
+- Backend Python syntax and full regression suite passed.
+- Toolbox pytest passed.
+- Mobile TypeScript, Expo Android prebuild/autolinking validation passed.
+- Repository secret-file guard passed.
+- The workflow used deterministic fixtures/mocked storage. No live website retrieval or Supabase write was performed, and no local Termux execution is claimed.
+- No PR was created, no merge was performed, and `main` was not changed.
+- Neha's provider-sharing permissions and ordinary-chat routing/memory-sharing behavior were not changed.
+
+### Known limits
+- Sentence extraction is deterministic candidate generation, not semantic claim discovery.
+- Lexical anchoring is a conservative filter, not semantic entailment verification.
+- Multi-domain appearance does not prove editorial independence.
+- CI does not establish that public sources are live or available, nor that source claims are factually true.
+- The separate Supabase migration remains an owner-side deployment step before live cloud persistence is available.
