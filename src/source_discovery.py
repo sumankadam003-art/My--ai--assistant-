@@ -806,8 +806,6 @@ class SourceDiscoveryEngine:
         )
         _robots_allows(response["url"], self.config)
         results = _parse_crossref_json(response["body"], _utc_now(), count)
-        if not results:
-            raise DiscoveryError("Crossref returned no usable scholarly records.", "no_crossref_results")
         return normalize_candidates(results, query, count)
 
     def search_arxiv(self, query: str, limit: int | None = None) -> list[SourceCandidate]:
@@ -860,8 +858,6 @@ class SourceDiscoveryEngine:
             )
             for item in parsed
         ]
-        if not results:
-            raise DiscoveryError("arXiv returned no matching preprints.", "no_arxiv_results")
         return normalize_candidates(results, query, count)
 
     def search_public_web(self, query: str, limit: int | None = None) -> list[SourceCandidate]:
