@@ -381,6 +381,6 @@ Completed the full Evidence Collection section in one implementation sequence on
 
 ### Verification status
 - Implementation commits: d693bc9e772fba91156583726c4d4acc3bb0161a (mobile progress/report UI) and b01542063b8fc3951352fe062d7a0ce7fa5cb55b (authenticated API contract regression).
-- Full CI verification is pending at the time of this journal entry. No local Termux execution or physical-device test is claimed.
+- Final GitHub Actions run #894 passed on commit c2453dfa6c1256968cb2b25a8eabd89deacae288: 520 backend regression tests, 86 Toolbox pytest tests, mobile TypeScript, Expo Android prebuild/autolinking, and repository secret-file guard all passed. No local Termux execution or physical-device test is claimed.
 - No provider routing/privacy permissions, personal-memory behavior, authentication policy, action authorization, or device-action execution code was changed.
 - No Supabase migration was applied, no live research records were written, and no merge was performed.
