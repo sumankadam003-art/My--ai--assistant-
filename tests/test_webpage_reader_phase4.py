@@ -284,6 +284,31 @@ class StrictLimitsAndDeadlineTests(unittest.TestCase):
                     webpage_reader.read_linked_pages(page, **kwargs)
                 self.assertEqual(caught.exception.code, "invalid_limit")
 
+
+    @patch("webpage_reader.read_webpage")
+    def test_linked_pages_share_one_total_deadline(self, read_page):
+        source = {
+            "url": "https://example.org/start",
+            "links": [
+                {"text": "One", "url": "https://example.org/one"},
+                {"text": "Two", "url": "https://example.org/two"},
+            ],
+        }
+        read_page.side_effect = [
+            {"url": "https://example.org/one", "text": "One"},
+            {"url": "https://example.org/two", "text": "Two"},
+        ]
+        with patch.object(
+            webpage_reader.time, "monotonic",
+            side_effect=[100, 101, 102, 103, 104],
+        ):
+            result = webpage_reader.read_linked_pages(source, timeout=10)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(
+            [call.kwargs["timeout"] for call in read_page.call_args_list],
+            [9, 7],
+        )
+
     def test_expired_deadline_stops_before_dns_lookup(self):
         with patch.object(webpage_reader.time, "monotonic", return_value=10):
             with patch.object(webpage_reader, "_resolve_public_addresses") as resolve:
