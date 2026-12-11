@@ -66,6 +66,7 @@ jobs:
               "tests.test_research_intelligence",
               "tests.test_research_store",
               "tests.test_research_controller",
+              "tests.test_research_planner",
               "tests.test_research_routing",
               "tests.test_research_security",
           ])
