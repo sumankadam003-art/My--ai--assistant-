@@ -243,8 +243,15 @@ def canonicalize_url(url: str) -> str:
     return urlunsplit((scheme, netloc, path, query, ""))
 
 
-def _wait_for_domain(host: str, interval: float) -> None:
-    """Apply a conservative per-host request interval; no automatic retries."""
+def _remaining_timeout(timeout: float, deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise DiscoveryError("The source retrieval exceeded its total request time limit.", "timeout")
+    return min(float(timeout), remaining)
+
+
+def _wait_for_domain(host: str, interval: float, deadline: float | None = None) -> None:
+    """Apply a conservative per-host request interval within the request budget."""
     if interval <= 0:
         return
     now = time.monotonic()
@@ -252,6 +259,8 @@ def _wait_for_domain(host: str, interval: float) -> None:
     if previous is not None:
         delay = interval - (now - previous)
         if delay > 0:
+            if deadline is not None and delay >= deadline - now:
+                raise DiscoveryError("The source retrieval exceeded its total request time limit.", "timeout")
             time.sleep(delay)
     _LAST_REQUEST_AT[host] = time.monotonic()
 
@@ -301,22 +310,26 @@ def _fetch_public_resource(
     current = url
     visited = set()
     redirects = 0
+    deadline = time.monotonic() + config.timeout
     while True:
         normalized, scheme, host, port, target = _validate_public_url(current)
         if normalized in visited:
             raise DiscoveryError("The source returned a redirect loop.", "redirect_loop")
         visited.add(normalized)
-        _wait_for_domain(host, config.min_domain_interval)
+        _wait_for_domain(host, config.min_domain_interval, deadline)
+        _remaining_timeout(config.timeout, deadline)
         addresses = _resolve_public_addresses(host, port)
+        _remaining_timeout(config.timeout, deadline)
         last_error = None
         result = None
         for address in addresses:
             connection = None
             try:
+                request_timeout = _remaining_timeout(config.timeout, deadline)
                 if scheme == "https":
-                    connection = _PinnedHTTPSConnection(host, address, config.timeout)
+                    connection = _PinnedHTTPSConnection(host, address, request_timeout)
                 else:
-                    connection = HTTPConnection(address, port=port, timeout=config.timeout)
+                    connection = HTTPConnection(address, port=port, timeout=request_timeout)
                 try:
                     literal = ipaddress.ip_address(host)
                     host_header = "[" + host + "]" if literal.version == 6 else host
@@ -333,11 +346,17 @@ def _fetch_public_resource(
                         "Connection": "close",
                     },
                 )
+                sock = getattr(connection, "sock", None)
+                if sock is not None:
+                    sock.settimeout(_remaining_timeout(config.timeout, deadline))
                 response = connection.getresponse()
                 status = response.status
                 headers = {key.lower(): value for key, value in response.getheaders()}
                 if status in {301, 302, 303, 307, 308}:
                     location = headers.get("location")
+                    sock = getattr(connection, "sock", None)
+                    if sock is not None:
+                        sock.settimeout(_remaining_timeout(config.timeout, deadline))
                     response.read(min(config.max_resource_bytes, 8192))
                     result = {"redirect": urljoin(normalized, location) if location else None}
                     break
@@ -360,7 +379,11 @@ def _fetch_public_resource(
                             raise DiscoveryError("The source exceeded the configured size limit.", "resource_too_large")
                     except ValueError:
                         raise DiscoveryError("The source returned an invalid content length.", "invalid_response")
+                sock = getattr(connection, "sock", None)
+                if sock is not None:
+                    sock.settimeout(_remaining_timeout(config.timeout, deadline))
                 body = response.read(config.max_resource_bytes + 1)
+                _remaining_timeout(config.timeout, deadline)
                 if len(body) > config.max_resource_bytes:
                     raise DiscoveryError("The source exceeded the configured size limit.", "resource_too_large")
                 return {"url": normalized, "status": status, "headers": headers, "body": body}
@@ -377,6 +400,7 @@ def _fetch_public_resource(
                 (type(last_error).__name__ if last_error else "connection_error") + ").",
                 "network_error",
             )
+        _remaining_timeout(config.timeout, deadline)
         destination = result.get("redirect")
         if not destination:
             raise DiscoveryError("The source returned an invalid redirect.", "invalid_redirect")
