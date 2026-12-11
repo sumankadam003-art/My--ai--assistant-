@@ -431,6 +431,46 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         ])
         self.assertEqual(handle.call_args.kwargs["user_id"], app_api.NEHA_CLOUD_OWNER_ID or None)
 
+    def test_chat_research_returns_structured_report_without_changing_legacy_fields(self):
+        research = {
+            "status": "partial",
+            "mode": "deep",
+            "summary": "A fixture report summary.",
+            "generated_at": "2026-12-11T00:00:00+00:00",
+            "sources": [{
+                "source_id": "source-1", "title": "Example source",
+                "domain": "example.org", "url": "https://example.org/report",
+                "retrieval_status": "retrieved",
+            }],
+            "findings": [{
+                "claim_id": "claim-1", "text": "A supported candidate finding.",
+                "assessment": "single_source_support",
+                "citations": [{
+                    "source_id": "source-1", "title": "Example source",
+                    "domain": "example.org", "url": "https://example.org/report",
+                    "locator": "paragraph 1", "quote": "Supporting passage.",
+                }],
+            }],
+            "limitations": ["Fixture limitation."],
+            "unresolved_questions": ["What remains unknown?"],
+            "storage": "not_enabled",
+        }
+        with patch.object(app_api.request_orchestrator, "handle", return_value={
+            "route": "research",
+            "reply": "Research partial: fixture findings.",
+            "research": research,
+            "steps": [],
+        }) as handle:
+            status, result = self.request(
+                "POST", "/chat", {"message": "Research: fixture topic"}, token="valid"
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(result["route"], "research")
+        self.assertEqual(result["reply"], "Research partial: fixture findings.")
+        self.assertEqual(result["research"], research)
+        self.assertEqual(handle.call_args.kwargs["user_id"], app_api.NEHA_CLOUD_OWNER_ID or None)
+        self.assertNotIn("pending_plan", result)
+
     def test_challenge_login_routes_are_available(self):
         status, challenge = self.request("POST", "/auth/challenge", {})
         self.assertEqual(status, 200)
