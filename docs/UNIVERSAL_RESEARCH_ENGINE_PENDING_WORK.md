@@ -216,3 +216,20 @@ Status: **Complete and CI-verified.** GitHub Actions run #880 passed on final im
 - [x] Run and pass the complete GitHub Actions workflow on the final Section 7 implementation commit (run #880).
 
 Deployment follow-up outside Section 7 code acceptance: [ ] Apply the Supabase research migration before enabling cloud research history. It remains unapplied; cloud persistence is not active.
+
+
+## Section 10 — Mobile Experience and Final Testing (current follow-up)
+
+- [x] 10.1 Research progress indicator: The mobile chat shows an in-progress indicator for explicit research requests while the synchronous authenticated request is running. It reports only the request-level state; per-stage live progress is not available because the backend does not stream progress events.
+- [x] 10.2 Clickable source links: Existing source list is retained. Source and citation links are validated as HTTP(S), with hostname and no embedded credentials, before opening externally.
+- [x] 10.3 Structured report display: The mobile chat renders report summary, mode/time, evidence-linked candidate findings, assessment labels, citation links and excerpts, unresolved questions, and limitations.
+- [ ] 10.4 Final acceptance: Automated GitHub Actions run must pass after the final code and documentation commits. Physical Android runtime testing, live public-website retrieval, and live Supabase migration/persistence verification are not performed by CI and remain external checks.
+
+### Section 10 verification boundary
+A successful TypeScript/Expo/Android prebuild check verifies compilation and project generation, not actual app behavior on the user's phone. Do not mark physical-device acceptance complete until the app is run and exercised on Android. The research engine remains synchronous; progress is a request-level indicator, not streamed internal stages.
+
+### Deployment and external acceptance still pending
+- Apply and verify supabase/migrations/20261211000100_create_neha_research_records.sql in the owner's Supabase project before enabling research-history persistence. No live migration or data operation has been performed.
+- Run explicit research on the Android app against accessible public websites and inspect report/citation rendering on-device.
+- Verify source links open correctly on Android and the request timeout/partial-result behavior is understandable.
+- Confirm existing ordinary chat, authentication, and device-action approval flows remain unaffected in the running app.
