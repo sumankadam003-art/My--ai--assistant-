@@ -182,7 +182,10 @@ class ResearchPlanner:
 
     @classmethod
     def from_environment(cls) -> "ResearchPlanner":
-        endpoint = os.environ.get("NEHA_RESEARCH_PLANNER_URL", "").strip()
+        endpoint = os.environ.get(
+            "NEHA_RESEARCH_PLANNER_URL",
+            "http://127.0.0.1:8080/v1/chat/completions",
+        ).strip()
         if not endpoint:
             return cls()
         try:
