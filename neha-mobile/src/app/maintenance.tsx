@@ -105,7 +105,6 @@ export default function MaintenanceScreen() {
   }
 
   function leaveWorkshop() {
-    if (sessionToken) void closeMaintenanceSession(sessionToken);
     setSessionToken(null);
     router.back();
   }
