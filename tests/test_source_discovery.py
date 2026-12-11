@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 
@@ -164,6 +165,80 @@ class FeedAndSitemapParsingTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "unsafe_xml")
 
 
+class PublicScholarlyAdapterTests(unittest.TestCase):
+    def test_crossref_parser_extracts_bounded_scholarly_metadata(self):
+        body = json.dumps({
+            "message": {
+                "items": [{
+                    "DOI": "10.1234/example.2026",
+                    "URL": "https://doi.org/10.1234/example.2026",
+                    "title": ["Renewable energy transitions in India"],
+                    "abstract": "<jats:p>This study examines renewable energy employment in India.</jats:p>",
+                    "published": {"date-parts": [[2026, 5, 9]]},
+                }]
+            }
+        }).encode("utf-8")
+        results = discovery._parse_crossref_json(body, "now", 5)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].title, "Renewable energy transitions in India")
+        self.assertIn("employment in India", results[0].snippet)
+        self.assertEqual(results[0].published_at, "2026-05-09")
+        self.assertEqual(results[0].source_type, "scholarly_metadata")
+        self.assertEqual(results[0].discovery_method, "crossref_public_api")
+
+    def test_crossref_parser_rejects_invalid_response(self):
+        with self.assertRaises(discovery.DiscoveryError) as caught:
+            discovery._parse_crossref_json(b'{"unexpected": true}', "now", 5)
+        self.assertEqual(caught.exception.code, "invalid_crossref_response")
+
+    @patch("source_discovery._wait_for_domain")
+    @patch("source_discovery._robots_allows", return_value=True)
+    @patch("source_discovery._fetch_public_resource")
+    def test_crossref_search_uses_public_json_endpoint(self, fetch_resource, _robots, _spacing):
+        fetch_resource.return_value = {
+            "url": "https://api.crossref.org/works",
+            "status": 200,
+            "headers": {"content-type": "application/json"},
+            "body": json.dumps({"message": {"items": [{
+                "DOI": "10.1234/solar",
+                "URL": "https://doi.org/10.1234/solar",
+                "title": ["Solar energy policy"],
+                "abstract": "<p>Solar energy policy supports employment growth.</p>",
+            }]}}).encode("utf-8"),
+        }
+        results = discovery.SourceDiscoveryEngine().search_crossref("solar energy policy", 5)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].discovery_method, "crossref_public_api")
+        self.assertEqual(fetch_resource.call_args.kwargs["accepted_types"], {"application/json"})
+
+    @patch("source_discovery._wait_for_domain")
+    @patch("source_discovery._robots_allows", return_value=True)
+    @patch("source_discovery._fetch_public_resource")
+    def test_arxiv_search_parses_atom_abstracts(self, fetch_resource, _robots, _spacing):
+        feed = b"""<?xml version="1.0"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <entry>
+            <id>https://arxiv.org/abs/2601.12345</id>
+            <title>Renewable energy forecasting</title>
+            <summary>We study renewable energy forecasting methods.</summary>
+            <published>2026-01-02T00:00:00Z</published>
+            <link href="https://arxiv.org/abs/2601.12345"/>
+          </entry>
+        </feed>"""
+        fetch_resource.return_value = {
+            "url": "https://export.arxiv.org/api/query",
+            "status": 200,
+            "headers": {"content-type": "application/atom+xml"},
+            "body": feed,
+        }
+        results = discovery.SourceDiscoveryEngine().search_arxiv("renewable energy forecasting", 5)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].source_type, "arxiv_preprint")
+        self.assertEqual(results[0].discovery_method, "arxiv_public_api")
+        self.assertIn("forecasting methods", results[0].snippet)
+        self.assertGreaterEqual(_spacing.call_args.args[1], 3.0)
+
+
 class SafeFetchAndOrchestrationTests(unittest.TestCase):
     def test_private_dns_answers_are_blocked(self):
         fake_record = (None, None, None, None, ("127.0.0.1", 0))
@@ -177,22 +252,31 @@ class SafeFetchAndOrchestrationTests(unittest.TestCase):
             discovery._validate_public_url("https://example.org:8443/feed")
         self.assertEqual(caught.exception.code, "blocked_port")
 
-    @patch.object(discovery.SourceDiscoveryEngine, "search_public_web", side_effect=discovery.DiscoveryError("blocked", "search_page_unavailable"))
+    @patch.object(discovery.SourceDiscoveryEngine, "search_crossref", side_effect=discovery.DiscoveryError("temporarily unavailable", "crossref_unavailable"))
+    @patch.object(discovery.SourceDiscoveryEngine, "search_arxiv", return_value=[])
     @patch.object(discovery.SourceDiscoveryEngine, "search_open_repositories", return_value=[candidate("https://github.com/org/repo", "repo")])
-    def test_discover_preserves_partial_results_and_method_errors(self, _repos, _search):
+    def test_discover_preserves_partial_results_and_method_errors(self, _repos, _arxiv, _crossref):
         report = discovery.SourceDiscoveryEngine().discover("repo", limit=5)
         self.assertEqual(report.status, "partial")
         self.assertEqual(len(report.candidates), 1)
-        self.assertEqual(report.errors[0]["code"], "search_page_unavailable")
-        self.assertIn("public_html_search", report.methods_attempted)
+        self.assertEqual(report.errors[0]["code"], "crossref_unavailable")
+        self.assertIn("crossref_public_api", report.methods_attempted)
+        self.assertIn("arxiv_public_api", report.methods_attempted)
 
-    @patch.object(discovery.SourceDiscoveryEngine, "search_public_web", side_effect=discovery.DiscoveryError("blocked", "search_page_unavailable"))
+    @patch.object(discovery.SourceDiscoveryEngine, "search_crossref", side_effect=discovery.DiscoveryError("blocked", "crossref_unavailable"))
+    @patch.object(discovery.SourceDiscoveryEngine, "search_arxiv", side_effect=discovery.DiscoveryError("blocked", "arxiv_unavailable"))
     @patch.object(discovery.SourceDiscoveryEngine, "search_open_repositories", side_effect=discovery.DiscoveryError("blocked", "repository_search_unavailable"))
-    def test_discover_reports_total_failure_honestly(self, _repos, _search):
+    def test_discover_reports_total_failure_honestly(self, _repos, _arxiv, _crossref):
         report = discovery.SourceDiscoveryEngine().discover("nothing", limit=5)
         self.assertEqual(report.status, "failed")
         self.assertEqual(report.candidates, [])
-        self.assertEqual(len(report.errors), 2)
+        self.assertEqual(len(report.errors), 3)
+
+    def test_default_adapters_prefer_keyless_scholarly_sources(self):
+        engine = discovery.SourceDiscoveryEngine()
+        names = [adapter.name for adapter in engine.search_adapters]
+        self.assertEqual(names, ["crossref_public_api", "arxiv_public_api", "github_public_html"])
+        self.assertNotIn("public_html_search", names)
 
     def test_search_adapter_interface_is_injectable(self):
         class FixtureAdapter:
