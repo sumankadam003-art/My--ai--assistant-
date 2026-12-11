@@ -359,7 +359,10 @@ Phase 4 is **complete and CI-verified**. GitHub Actions run #770 passed on commi
 
 ### Limits and verification scope
 - Default limits are at most 8 sources, 80 passages per source, 1,600 characters per passage, 200 candidate claims, and 24,000 characters in the reasoning evidence payload. All limits are configurable within hard bounds.
-- Subquestion suggestions are bounded and deduplicated; absent a planner proposal, the original question is retained as one subquestion. This module does not claim autonomous LLM query decomposition.
+- `src/research_planner.py` now creates bounded subquestions and search queries. Deep research invokes an optional local OpenAI-compatible model at the loopback endpoint `http://127.0.0.1:8080/v1/chat/completions` by default; `NEHA_RESEARCH_PLANNER_URL` can override it with another loopback URL, or be set to an empty value to disable local inference. Other modes do not invoke the model.
+- The local planner receives only the current research question, mode, and output bound. It receives no chat history, saved memories, credentials, owner identity, or retrieved page content. Remote endpoints are rejected; no Gemini/Groq fallback is used.
+- Model output is untrusted, bounded, deduplicated, and validated. If local inference is unavailable or invalid, deep mode falls back to a deterministic topic-facet plan. The controller executes each planned search query sequentially under the existing total retrieval budget and deduplicates canonical source URLs across queries.
+- The local model endpoint has a short request timeout. CI tests the planner contract and controller integration using deterministic fixtures; it does not verify a live llama-server or the quality of Qwen-generated plans.
 - Automated tests cover source normalization, provenance, PDF page locators, bounded planning, candidate extraction, quote verification, citation validation, same-domain deduplication, possible numeric/negation conflicts, freshness, privacy payload shape, and an end-to-end fixture pipeline.
 - No persistent research history, report store, mobile citation UI, chat intent router, or production provider call is added; those remain later-phase work.
 
