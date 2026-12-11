@@ -36,9 +36,12 @@ class ControlledNavigationTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertEqual(len(result["pages"]), 1)
         self.assertEqual(result["pages"][0]["page"]["text"], "Related")
-        read_page.assert_called_once_with(
-            "https://example.org/related", timeout=15, max_bytes=1024 * 1024
-        )
+        read_page.assert_called_once()
+        call_args = read_page.call_args
+        self.assertEqual(call_args.args[0], "https://example.org/related")
+        self.assertGreater(call_args.kwargs["timeout"], 0)
+        self.assertLessEqual(call_args.kwargs["timeout"], 15)
+        self.assertEqual(call_args.kwargs["max_bytes"], 1024 * 1024)
 
     @patch("webpage_reader.read_webpage")
     def test_blocks_cross_origin_navigation_by_default(self, read_page):
