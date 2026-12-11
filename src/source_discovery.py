@@ -7,6 +7,7 @@ scripts, bypass access controls, or send conversation/memory data anywhere.
 from __future__ import annotations
 
 import html
+import json
 import ipaddress
 import math
 import re
@@ -706,8 +707,59 @@ def _parse_sitemap(body: bytes, base_url: str, discovered_at: str, limit: int):
     return entries[:limit], nested[:limit]
 
 
+def _parse_crossref_json(body: bytes, discovered_at: str, limit: int) -> list[SourceCandidate]:
+    """Parse a bounded Crossref works response into scholarly metadata candidates."""
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise DiscoveryError("Crossref returned invalid JSON.", "invalid_crossref_response") from None
+    message = payload.get("message") if isinstance(payload, dict) else None
+    items = message.get("items") if isinstance(message, dict) else None
+    if not isinstance(items, list):
+        raise DiscoveryError("Crossref returned an unexpected works response.", "invalid_crossref_response")
+
+    results = []
+    for item in items:
+        if len(results) >= limit or not isinstance(item, dict):
+            break
+        titles = item.get("title")
+        title = titles[0] if isinstance(titles, list) and titles and isinstance(titles[0], str) else None
+        doi = item.get("DOI")
+        target = item.get("URL")
+        if not isinstance(target, str) or not target.strip():
+            target = "https://doi.org/" + doi if isinstance(doi, str) and doi.strip() else None
+        if not title or not target:
+            continue
+        try:
+            canonical = canonicalize_url(target)
+        except DiscoveryError:
+            continue
+        abstract = _text_only(item.get("abstract"), max_length=1200)
+        date_value = item.get("published") or item.get("published-print") or item.get("published-online")
+        published_at = None
+        date_parts = date_value.get("date-parts") if isinstance(date_value, dict) else None
+        if isinstance(date_parts, list) and date_parts and isinstance(date_parts[0], list):
+            parts = date_parts[0][:3]
+            if parts and all(isinstance(value, int) and not isinstance(value, bool) for value in parts):
+                published_at = "-".join(
+                    str(value).zfill(2) if index else str(value)
+                    for index, value in enumerate(parts)
+                )
+        results.append(SourceCandidate(
+            url=target,
+            canonical_url=canonical,
+            title=title.strip()[:500],
+            snippet=abstract,
+            source_type="scholarly_metadata",
+            discovery_method="crossref_public_api",
+            discovered_at=discovered_at,
+            published_at=published_at,
+        ))
+    return results
+
+
 class SourceDiscoveryEngine:
-    """Bounded source discovery using public web pages, feeds and sitemaps."""
+    """Bounded discovery from public scholarly APIs, feeds and sitemaps."""
 
     def __init__(
         self,
@@ -716,8 +768,11 @@ class SourceDiscoveryEngine:
     ):
         self.config = config or DiscoveryConfig()
         if search_adapters is None:
+            # Prefer public, keyless scholarly endpoints. HTML search is not a
+            # dependable automation interface and may present human challenges.
             self.search_adapters = [
-                _BoundSearchAdapter("public_html_search", self.search_public_web),
+                _BoundSearchAdapter("crossref_public_api", self.search_crossref),
+                _BoundSearchAdapter("arxiv_public_api", self.search_arxiv),
                 _BoundSearchAdapter("github_public_html", self.search_open_repositories),
             ]
         else:
@@ -729,6 +784,85 @@ class SourceDiscoveryEngine:
             ):
                 raise TypeError("search_adapters must be a list of named adapters with a search() method.")
             self.search_adapters = list(search_adapters)
+
+    def search_crossref(self, query: str, limit: int | None = None) -> list[SourceCandidate]:
+        """Search Crossref's public works metadata endpoint without credentials."""
+        query = _validate_query(query)
+        count = _bounded_limit(limit, self.config.max_results)
+        from urllib.parse import urlencode
+        search_url = "https://api.crossref.org/works?" + urlencode({
+            "query.bibliographic": query,
+            "rows": count,
+            "select": "DOI,title,URL,abstract,published,published-print,published-online",
+        })
+        _robots_allows(search_url, self.config)
+        deadline = time.monotonic() + self.config.timeout
+        _wait_for_domain("api.crossref.org", max(1.0, self.config.min_domain_interval), deadline)
+        response = _fetch_public_resource(
+            search_url,
+            config=self.config,
+            accepted_types={"application/json"},
+            check_redirect_robots=True,
+        )
+        _robots_allows(response["url"], self.config)
+        results = _parse_crossref_json(response["body"], _utc_now(), count)
+        if not results:
+            raise DiscoveryError("Crossref returned no usable scholarly records.", "no_crossref_results")
+        return normalize_candidates(results, query, count)
+
+    def search_arxiv(self, query: str, limit: int | None = None) -> list[SourceCandidate]:
+        """Search the public arXiv Atom API with conservative request spacing."""
+        query = _validate_query(query)
+        count = _bounded_limit(limit, self.config.max_results)
+        from urllib.parse import urlencode
+        stop_words = {
+            "about", "after", "also", "and", "are", "does", "evidence", "facts",
+            "for", "from", "how", "into", "main", "of", "on", "or", "relevant",
+            "the", "their", "these", "this", "what", "which", "with",
+        }
+        terms = []
+        for token in re.findall(r"[a-zA-Z0-9]+", query.casefold()):
+            if len(token) > 1 and token not in stop_words and token not in terms:
+                terms.append(token)
+            if len(terms) >= 8:
+                break
+        if not terms:
+            raise DiscoveryError("The query has no searchable terms for arXiv.", "invalid_query")
+        search_expression = " OR ".join("all:" + token for token in terms)
+        search_url = "https://export.arxiv.org/api/query?" + urlencode({
+            "search_query": search_expression,
+            "start": 0,
+            "max_results": count,
+            "sortBy": "relevance",
+            "sortOrder": "descending",
+        })
+        _robots_allows(search_url, self.config)
+        deadline = time.monotonic() + self.config.timeout
+        _wait_for_domain("export.arxiv.org", max(3.0, self.config.min_domain_interval), deadline)
+        response = _fetch_public_resource(
+            search_url,
+            config=self.config,
+            accepted_types=_XML_TYPES,
+            check_redirect_robots=True,
+        )
+        _robots_allows(response["url"], self.config)
+        parsed = _parse_feed(response["body"], response["url"], _utc_now(), count)
+        results = [
+            SourceCandidate(
+                url=item.url,
+                canonical_url=item.canonical_url,
+                title=item.title,
+                snippet=item.snippet,
+                source_type="arxiv_preprint",
+                discovery_method="arxiv_public_api",
+                discovered_at=item.discovered_at,
+                published_at=item.published_at,
+            )
+            for item in parsed
+        ]
+        if not results:
+            raise DiscoveryError("arXiv returned no matching preprints.", "no_arxiv_results")
+        return normalize_candidates(results, query, count)
 
     def search_public_web(self, query: str, limit: int | None = None) -> list[SourceCandidate]:
         query = _validate_query(query)
