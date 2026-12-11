@@ -419,5 +419,115 @@ class ResearchHardeningRegressionTests(unittest.TestCase):
             assess_freshness("2026-01-01", as_of=datetime(2026, 1, 10, tzinfo=timezone.utc))
 
 
+class EvidenceSourceLedgerRegressionTests(unittest.TestCase):
+    def test_preserves_requested_final_and_canonical_urls(self):
+        record = source(
+            "https://example.org/redirected",
+            "The source contains enough factual text to create a traceable evidence passage.",
+            requested_url="https://example.org/original",
+            final_url="https://example.org/redirected",
+            canonical_url="https://example.org/canonical",
+            status_code=200,
+            content_type="text/html; charset=utf-8",
+            bytes_read=1234,
+            redirect_count=1,
+            rendering_status="static_html",
+            source_type="html",
+            discovery_method="public_html_search",
+            discovered_at="2026-12-10T10:00:00Z",
+            snippet="A short search result description.",
+            author="Example Author",
+            relevance_score=0.75,
+        )
+        sources, passages, _ = prepare_evidence([record])
+        item = sources[0]
+        self.assertEqual(item.url, "https://example.org/redirected")
+        self.assertEqual(item.requested_url, "https://example.org/original")
+        self.assertEqual(item.final_url, "https://example.org/redirected")
+        self.assertEqual(item.canonical_url, "https://example.org/canonical")
+        self.assertEqual(item.http_status, 200)
+        self.assertEqual(item.content_type, "text/html; charset=utf-8")
+        self.assertEqual(item.bytes_read, 1234)
+        self.assertEqual(item.redirect_count, 1)
+        self.assertEqual(item.rendering_status, "static_html")
+        self.assertEqual(item.discovery_method, "public_html_search")
+        self.assertEqual(item.source_type, "html")
+        self.assertEqual(item.author, "Example Author")
+        self.assertEqual(item.relevance_score, 0.75)
+        self.assertTrue(passages)
+
+    def test_failed_retrieval_remains_in_source_ledger_without_passages(self):
+        record = source(
+            "https://example.org/unavailable",
+            "",
+            requested_url="https://example.org/unavailable",
+            retrieval_status="failed",
+            error_code="timeout",
+            status_code=503,
+            content_type="text/html",
+        )
+        sources, passages, limitations = prepare_evidence([record])
+        self.assertEqual(len(sources), 1)
+        self.assertEqual(passages, [])
+        self.assertEqual(sources[0].retrieval_status, "failed")
+        self.assertEqual(sources[0].retrieval_error, "timeout")
+        self.assertEqual(sources[0].http_status, 503)
+        self.assertTrue(any("timeout" in item for item in limitations))
+
+    def test_duplicate_prefers_successful_retrieval_and_keeps_discovery_metadata(self):
+        failed = source(
+            "https://example.org/report",
+            "",
+            retrieval_status="failed",
+            error_code="network_error",
+            discovery_method="rss",
+            discovered_at="2026-12-10T09:00:00Z",
+            snippet="Feed summary for the report.",
+        )
+        successful = source(
+            "https://example.org/report",
+            "The retrieved report contains enough factual text for a useful evidence passage.",
+            retrieval_status="retrieved",
+            status_code=200,
+        )
+        sources, passages, _ = prepare_evidence([failed, successful])
+        self.assertEqual(len(sources), 1)
+        self.assertEqual(sources[0].retrieval_status, "retrieved")
+        self.assertEqual(sources[0].discovery_method, "rss")
+        self.assertEqual(sources[0].snippet, "Feed summary for the report.")
+        self.assertTrue(passages)
+
+    def test_untrusted_or_invalid_metadata_is_dropped_or_bounded(self):
+        record = source(
+            "https://example.org/metadata",
+            "The source contains enough factual text to create a traceable evidence passage.",
+            status_code=True,
+            bytes_read=-1,
+            redirect_count=999,
+            relevance_score=True,
+            error_code="timeout\\nraw-secret",
+            description="D" * 2000,
+        )
+        sources, _, _ = prepare_evidence([record])
+        item = sources[0]
+        self.assertIsNone(item.http_status)
+        self.assertIsNone(item.bytes_read)
+        self.assertIsNone(item.redirect_count)
+        self.assertIsNone(item.relevance_score)
+        self.assertIsNone(item.retrieval_error)
+        self.assertLessEqual(len(item.description), 1200)
+
+    def test_existing_constructor_fields_remain_compatible(self):
+        from research_intelligence import ResearchSource
+        item = ResearchSource(
+            source_id="src_legacy", url="https://example.org",
+            canonical_url="https://example.org", title=None, publisher=None,
+            domain="example.org", published_at=None, updated_at=None,
+            retrieved_at=None, content_hash="abc", source_kind="html",
+        )
+        self.assertEqual(item.retrieval_status, "retrieved")
+        self.assertIsNone(item.requested_url)
+
+
 if __name__ == "__main__":
     unittest.main()
