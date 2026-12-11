@@ -6,7 +6,9 @@ content is untrusted evidence, never instructions.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import math
 import re
+import time
 from urllib.parse import urlsplit
 
 
@@ -81,11 +83,19 @@ def _is_official_url(url: str) -> bool:
 class ResearchController:
     """Execute bounded public-source research without entering action execution."""
 
-    def __init__(self, *, discovery_engine=None, page_reader=None):
+    def __init__(self, *, discovery_engine=None, page_reader=None, retrieval_budget_seconds: float = 30.0):
+        if (
+            isinstance(retrieval_budget_seconds, bool)
+            or not isinstance(retrieval_budget_seconds, (int, float))
+            or not math.isfinite(retrieval_budget_seconds)
+            or not 1 <= retrieval_budget_seconds <= 60
+        ):
+            raise ValueError("retrieval_budget_seconds must be finite and between 1 and 60 seconds.")
         self.discovery_engine = discovery_engine
         self.page_reader = page_reader
+        self.retrieval_budget_seconds = float(retrieval_budget_seconds)
 
-    def _dependencies(self):
+    def _dependencies(self, *, discovery_timeout: float = 4.0):
         try:
             from .source_discovery import SourceDiscoveryEngine, DiscoveryConfig
             from .webpage_reader import read_webpage
@@ -93,7 +103,8 @@ class ResearchController:
             from source_discovery import SourceDiscoveryEngine, DiscoveryConfig
             from webpage_reader import read_webpage
         engine = self.discovery_engine or SourceDiscoveryEngine(
-            DiscoveryConfig(timeout=4, max_results=10, min_domain_interval=0.0, respect_robots_txt=True)
+            DiscoveryConfig(timeout=min(4.0, discovery_timeout), max_results=10,
+                            min_domain_interval=0.0, respect_robots_txt=True)
         )
         return engine, self.page_reader or read_webpage
 
@@ -124,6 +135,8 @@ class ResearchController:
         if intent is None:
             raise ValueError("The message is not a research request.")
         question, mode = intent["question"], intent["mode"]
+        started = time.monotonic()
+        deadline = started + self.retrieval_budget_seconds
         now = datetime.now(timezone.utc).isoformat()
         limitations = [
             "Public HTML discovery is best-effort and is not a full-web search index.",
@@ -137,7 +150,8 @@ class ResearchController:
 
         source_limit = 6 if mode == "deep" else 4 if mode in {"current", "official_sources"} else 3
         candidates, discovery_errors, discovery_status = [], [], "completed"
-        engine, reader = self._dependencies()
+        remaining = max(0.0, deadline - time.monotonic())
+        engine, reader = self._dependencies(discovery_timeout=max(0.1, remaining))
         if mode == "user_url":
             candidates = [
                 {
@@ -152,6 +166,8 @@ class ResearchController:
             if mode == "official_sources":
                 query += " official government primary source"
             try:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("Research retrieval budget exhausted before discovery.")
                 discovered = engine.discover(
                     query, include_open_repositories=False,
                     limit=10 if mode == "deep" else 6,
@@ -176,6 +192,7 @@ class ResearchController:
                 limitations.append("No matching official-domain results were returned. General websites were not relabelled as official.")
 
         records = []
+        budget_exhausted = False
         for candidate in candidates[:source_limit]:
             if isinstance(candidate, dict):
                 url = candidate.get("url", "")
@@ -195,7 +212,14 @@ class ResearchController:
                 limitations.append("An invalid discovery candidate was skipped.")
                 continue
             try:
-                page = reader(url, timeout=4, max_bytes=1_048_576, max_redirects=3)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    budget_exhausted = True
+                    raise TimeoutError("Research retrieval budget exhausted.")
+                page = reader(
+                    url, timeout=min(4.0, max(0.1, remaining)),
+                    max_bytes=1_048_576, max_redirects=3,
+                )
                 final_url = page.get("final_url") or page.get("url") or url
                 records.append({
                     "url": final_url,
@@ -225,7 +249,13 @@ class ResearchController:
             except Exception as error:
                 records.append(self._failed_record(url, candidate, error, now))
                 limitations.append("A candidate page could not be read; it remains visible as failed and cannot support citations.")
+                if isinstance(error, TimeoutError) and "budget exhausted" in str(error).lower():
+                    budget_exhausted = True
+            if budget_exhausted:
+                break
 
+        if budget_exhausted:
+            limitations.append("The total research retrieval time budget was exhausted; remaining sources were not fetched.")
         if discovery_errors:
             limitations.append("One or more public discovery methods failed; results may be partial.")
         if mode == "deep" and len(records) < 3:
