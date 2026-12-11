@@ -199,6 +199,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertTrue(session["success"])
         self.assertEqual(session["expires_in"], 600)
         token = session["access_token"]
+        self.assertIsNone(app_api.owner_auth.verify_session(token))
         self.assertTrue(app_api.maintenance_sessions.verify(token))
 
         status, checked = self.request("GET", "/maintenance/session", token=token)
