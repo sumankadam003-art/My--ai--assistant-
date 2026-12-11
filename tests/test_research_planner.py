@@ -1,5 +1,7 @@
 """Regression tests for bounded, privacy-preserving research planning."""
+import os
 import unittest
+from unittest.mock import patch
 
 from research_planner import (
     LocalModelProposalProvider,
@@ -97,6 +99,15 @@ class ResearchPlannerTests(unittest.TestCase):
             with self.subTest(endpoint=endpoint):
                 with self.assertRaises(ResearchPlanningError):
                     LocalModelProposalProvider(endpoint)
+
+    def test_environment_defaults_to_loopback_llama_server(self):
+        with patch.dict(os.environ, {}, clear=True):
+            planner = ResearchPlanner.from_environment()
+        self.assertIsInstance(planner.proposal_provider, LocalModelProposalProvider)
+        self.assertEqual(
+            planner.proposal_provider.endpoint,
+            "http://127.0.0.1:8080/v1/chat/completions",
+        )
 
     def test_local_endpoint_accepts_loopback(self):
         provider = LocalModelProposalProvider("http://127.0.0.1:8080/v1/chat/completions")
