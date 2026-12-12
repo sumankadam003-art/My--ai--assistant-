@@ -101,3 +101,41 @@ export async function getMaintenanceHealth(accessToken: string): Promise<Mainten
   }
   return data as MaintenanceHealthReport;
 }
+
+export type MaintenanceInferenceResult = {
+  success: boolean;
+  provider: 'gemini' | 'groq';
+  status: string;
+  detail: string;
+};
+
+export async function testMaintenanceProvider(
+  accessToken: string,
+  provider: 'gemini' | 'groq',
+): Promise<MaintenanceInferenceResult> {
+  if (!API_URL || !accessToken) throw new Error('A valid maintenance session is required.');
+  const response = await fetch(API_URL + '/maintenance/health/inference', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + accessToken,
+    },
+    body: JSON.stringify({ provider }),
+  });
+  const data = await response.json();
+  if (response.status === 401) throw new Error('Workshop session expired. Unlock the workshop again.');
+  if (!response.ok || data.success !== true) {
+    return {
+      success: false,
+      provider,
+      status: String(data.status || 'FAILED'),
+      detail: String(data.detail || data.error || 'Inference test failed.'),
+    };
+  }
+  return {
+    success: true,
+    provider,
+    status: String(data.status),
+    detail: String(data.detail),
+  };
+}
