@@ -6,10 +6,21 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  closeMaintenanceSession, getMaintenanceChallenge, touchMaintenanceSession, verifyMaintenanceChallenge,
+  closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, touchMaintenanceSession, verifyMaintenanceChallenge,
+  type MaintenanceHealthItem, type MaintenanceHealthReport,
 } from '../maintenanceAuth';
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+
+function formatHealthDetail(detail: MaintenanceHealthItem['detail']): string {
+  if (typeof detail === 'string') return detail;
+  const parts: string[] = [];
+  if (typeof detail.used_percent === 'number') parts.push(detail.used_percent.toFixed(1) + '% used');
+  if (typeof detail.total_bytes === 'number') parts.push((detail.total_bytes / (1024 ** 3)).toFixed(2) + ' GB total');
+  const available = detail.available_bytes ?? detail.free_bytes;
+  if (typeof available === 'number') parts.push((available / (1024 ** 3)).toFixed(2) + ' GB free');
+  return parts.length ? parts.join(' · ') : 'Metrics available.';
+}
 
 const sections = [
   { id: 'health', number: '01', title: 'System Health', description: 'Review core service readiness and system status.' },
@@ -31,6 +42,9 @@ export default function MaintenanceScreen() {
   const [loading, setLoading] = useState(true);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<string | null>(null);
+  const [healthReport, setHealthReport] = useState<MaintenanceHealthReport | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [healthError, setHealthError] = useState('');
   const lastActivity = useRef(0);
   const lastServerTouch = useRef(0);
   const expiring = useRef(false);
@@ -114,6 +128,21 @@ export default function MaintenanceScreen() {
     }
   }
 
+  async function openSection(sectionId: string) {
+    noteActivity();
+    setActiveSection(sectionId);
+    if (sectionId !== 'health' || !sessionToken) return;
+    setHealthLoading(true);
+    setHealthError('');
+    try {
+      setHealthReport(await getMaintenanceHealth(sessionToken));
+    } catch (requestError) {
+      setHealthError(requestError instanceof Error ? requestError.message : 'Health report unavailable.');
+    } finally {
+      setHealthLoading(false);
+    }
+  }
+
   function leaveWorkshop() {
     setSessionToken(null);
     router.back();
@@ -193,9 +222,45 @@ export default function MaintenanceScreen() {
               <Text style={styles.eyebrow}>SECTION {selectedSection.number}</Text>
               <Text style={styles.heading}>{selectedSection.title}</Text>
               <Text style={styles.description}>{selectedSection.description}</Text>
-              <Text style={styles.comingSoon}>
-                This section is part of the workshop foundation. Its diagnostic and maintenance functions will be added in the next development phases. No system changes can be made from this screen yet.
-              </Text>
+              {selectedSection.id === 'health' ? (
+                <>
+                  <Text style={styles.readOnlyLabel}>READ-ONLY CHECK · NO CHANGES WILL BE MADE</Text>
+                  <TouchableOpacity onPress={() => { if (sessionToken) void openSection('health'); }} disabled={healthLoading} style={styles.refreshButton}>
+                    <Text style={styles.secondaryText}>{healthLoading ? 'CHECKING…' : 'REFRESH HEALTH CHECKS'}</Text>
+                  </TouchableOpacity>
+                  {healthLoading ? <ActivityIndicator color="#8DDCFF" style={{ marginVertical: 16 }} /> : null}
+                  {!!healthError && <Text style={styles.error}>{healthError}</Text>}
+                  {healthReport ? (
+                    <>
+                      <Text style={styles.reportTimestamp}>Checked {new Date(healthReport.checked_at * 1000).toLocaleString()}</Text>
+                      <Text style={styles.healthGroupTitle}>SERVICES</Text>
+                      {Object.entries(healthReport.services).map(([key, item]) => (
+                        <View key={key} style={styles.healthRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.healthName}>{key.replace(/_/g, ' ').toUpperCase()}</Text>
+                            <Text style={styles.healthDetail}>{formatHealthDetail(item.detail)}</Text>
+                          </View>
+                          <Text style={[styles.healthStatus, item.status === 'ONLINE' ? styles.healthGood : item.status === 'OFFLINE' || item.status === 'AUTH_ERROR' || item.status === 'DEGRADED' ? styles.healthBad : styles.healthNeutral]}>{item.status}</Text>
+                        </View>
+                      ))}
+                      <Text style={styles.healthGroupTitle}>DEVICE RESOURCES</Text>
+                      {Object.entries(healthReport.device).map(([key, item]) => (
+                        <View key={key} style={styles.healthRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.healthName}>{key.toUpperCase()}</Text>
+                            <Text style={styles.healthDetail}>{typeof item.detail === 'string' ? item.detail : JSON.stringify(item.detail)}</Text>
+                          </View>
+                          <Text style={[styles.healthStatus, item.status === 'AVAILABLE' ? styles.healthGood : styles.healthNeutral]}>{item.status}</Text>
+                        </View>
+                      ))}
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <Text style={styles.comingSoon}>
+                  This section is part of the workshop foundation. Its diagnostic and maintenance functions will be added in the next development phases. No system changes can be made from this screen yet.
+                </Text>
+              )}
               <TouchableOpacity onPress={() => { noteActivity(); setActiveSection(null); }} style={styles.primaryButton}>
                 <Text style={styles.primaryText}>BACK TO WORKSHOP</Text>
               </TouchableOpacity>
@@ -207,7 +272,7 @@ export default function MaintenanceScreen() {
               {sections.map(section => (
                 <TouchableOpacity
                   key={section.id}
-                  onPress={() => { noteActivity(); setActiveSection(section.id); }}
+                  onPress={() => { void openSection(section.id); }}
                   style={styles.sectionCard}
                 >
                   <Text style={styles.sectionNumber}>{section.number}</Text>
@@ -272,4 +337,15 @@ const styles = StyleSheet.create({
   chevron: { color: '#7CAAC3', fontSize: 24, marginLeft: 9 },
   sectionPanel: { backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 18 },
   comingSoon: { color: '#D6B98A', fontSize: 12, lineHeight: 19, marginTop: 18, backgroundColor: '#211B12', padding: 12, borderRadius: 10 },
+  readOnlyLabel: { color: '#82CDB5', fontSize: 9, fontWeight: '900', letterSpacing: 1, marginTop: 18 },
+  refreshButton: { alignSelf: 'flex-start', borderWidth: 1, borderColor: '#38546A', borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10, marginTop: 12 },
+  reportTimestamp: { color: '#7893A8', fontSize: 9, marginTop: 12 },
+  healthGroupTitle: { color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 1.5, marginTop: 18, marginBottom: 7 },
+  healthRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#101A26', borderWidth: 1, borderColor: '#243B4E', borderRadius: 10, padding: 11, marginBottom: 7 },
+  healthName: { color: '#EAF6FF', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  healthDetail: { color: '#8199AC', fontSize: 10, lineHeight: 15, marginTop: 4, paddingRight: 8 },
+  healthStatus: { fontSize: 9, fontWeight: '900', marginLeft: 8 },
+  healthGood: { color: '#70D6B0' },
+  healthBad: { color: '#FF9999' },
+  healthNeutral: { color: '#A9B7C4' },
 });

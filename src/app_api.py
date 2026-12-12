@@ -24,6 +24,7 @@ try:
     from .control_plane.execution import CentralExecutionEngine
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from .maintenance_session import MaintenanceSessionStore
+    from .maintenance_health import collect_system_health
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
     from .control_plane.execution_journal import PersistentExecutionJournal
@@ -45,6 +46,7 @@ except ImportError:
     from control_plane.execution import CentralExecutionEngine
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from maintenance_session import MaintenanceSessionStore
+    from maintenance_health import collect_system_health
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
     from control_plane.execution_journal import PersistentExecutionJournal
@@ -509,6 +511,16 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
         self.send_json(200, {"ok": True})
 
     def do_GET(self):
+        if self.path == "/maintenance/health":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                self.send_json(200, collect_system_health())
+            except Exception:
+                self.send_json(503, {"success": False, "error": "System health checks are temporarily unavailable"})
+            return
         if self.path == "/maintenance/session":
             owner = maintenance_sessions.verify(self.access_token())
             if not owner:

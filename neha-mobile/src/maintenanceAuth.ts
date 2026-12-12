@@ -69,3 +69,35 @@ export async function closeMaintenanceSession(accessToken: string): Promise<void
     // The server also drops this in-memory session when it restarts.
   }
 }
+
+export type MaintenanceHealthItem = {
+  status: string;
+  detail: string | {
+    total_bytes?: number;
+    used_bytes?: number;
+    available_bytes?: number;
+    free_bytes?: number;
+    used_percent?: number;
+  };
+};
+
+export type MaintenanceHealthReport = {
+  success: true;
+  read_only: true;
+  checked_at: number;
+  services: Record<string, MaintenanceHealthItem>;
+  device: Record<string, MaintenanceHealthItem>;
+};
+
+export async function getMaintenanceHealth(accessToken: string): Promise<MaintenanceHealthReport> {
+  if (!API_URL || !accessToken) throw new Error('A valid maintenance session is required.');
+  const response = await fetch(API_URL + '/maintenance/health', {
+    headers: { Authorization: 'Bearer ' + accessToken },
+  });
+  const data = await response.json();
+  if (response.status === 401) throw new Error('Workshop session expired. Unlock the workshop again.');
+  if (!response.ok || data.success !== true || data.read_only !== true) {
+    throw new Error(data.error || 'System health report could not be loaded.');
+  }
+  return data as MaintenanceHealthReport;
+}
