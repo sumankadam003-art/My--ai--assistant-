@@ -453,6 +453,8 @@ export default function MaintenanceScreen() {
                       <Text style={styles.healthDetail}>How: {selectedProposal.how}</Text>
                       <Text style={styles.healthDetail}>Risk reasons: {selectedProposal.risk_reasons.join(' ')}</Text>
                       <Text style={styles.healthDetail}>Files: {selectedProposal.affected_files.join(', ')}</Text>
+                      <Text style={styles.healthGroupTitle}>EXACT PATCH</Text>
+                      <Text selectable style={styles.healthDetail}>{selectedProposal.patch}</Text>
                       <Text style={styles.healthGroupTitle}>EXPECTED OUTCOMES</Text>
                       {selectedProposal.critical_outcomes.map((item, index) => <Text key={index} style={styles.healthDetail}>• {item}</Text>)}
                       <Text style={styles.healthGroupTitle}>VERIFICATION</Text>
