@@ -26,6 +26,10 @@ try:
     from .maintenance_session import MaintenanceSessionStore
     from .maintenance_health import collect_system_health, test_provider_inference
     from .maintenance_diagnostics import run_diagnostics
+    from .maintenance.repair_engine import RepairEngine, RepairProposalError
+    from .maintenance.approval import MaintenanceApprovalService, MaintenanceApprovalError
+    from .maintenance.repair_executor import RepairExecutor, RepairExecutionError
+    from .maintenance.history import MaintenanceHistoryStore
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
     from .control_plane.execution_journal import PersistentExecutionJournal
@@ -49,6 +53,10 @@ except ImportError:
     from maintenance_session import MaintenanceSessionStore
     from maintenance_health import collect_system_health, test_provider_inference
     from maintenance_diagnostics import run_diagnostics
+    from maintenance.repair_engine import RepairEngine, RepairProposalError
+    from maintenance.approval import MaintenanceApprovalService, MaintenanceApprovalError
+    from maintenance.repair_executor import RepairExecutor, RepairExecutionError
+    from maintenance.history import MaintenanceHistoryStore
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
     from control_plane.execution_journal import PersistentExecutionJournal
@@ -61,6 +69,12 @@ PORT = 8765
 gateway = NehaGateway()
 owner_auth = LocalOwnerAuth(session_ttl_seconds=3600)
 maintenance_sessions = MaintenanceSessionStore(idle_timeout_seconds=600)
+_maintenance_repair_engine = RepairEngine()
+_maintenance_repair_executor = RepairExecutor()
+_maintenance_approval_service = MaintenanceApprovalService(ApprovalStore(ttl_seconds=120))
+_maintenance_history = MaintenanceHistoryStore()
+_maintenance_proposals = {}
+_maintenance_proposals_lock = threading.RLock()
 
 
 def _connector_permission_allowed(actor, permission):
@@ -513,6 +527,16 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
         self.send_json(200, {"ok": True})
 
     def do_GET(self):
+        if self.path == "/maintenance/history":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                self.send_json(200, {"success": True, "events": _maintenance_history.list_for_owner(owner["id"])})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Maintenance history is unavailable"})
+            return
         if self.path == "/maintenance/health":
             owner = maintenance_sessions.verify(self.access_token())
             if not owner:
@@ -648,6 +672,127 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
         if self.path == "/maintenance/auth/logout":
             revoked = maintenance_sessions.revoke(self.access_token())
             self.send_json(200 if revoked else 401, {"success": bool(revoked)})
+            return
+        if self.path == "/maintenance/repair/proposals":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                payload = self.read_payload()
+                proposal = _maintenance_repair_engine.prepare_proposal(
+                    issue_id=payload.get("issue_id"), title=payload.get("title"),
+                    why=payload.get("why"), how=payload.get("how"),
+                    critical_outcomes=payload.get("critical_outcomes"),
+                    affected_files=payload.get("affected_files"), patch=payload.get("patch"),
+                    verification_steps=payload.get("verification_steps"),
+                    recovery_plan=payload.get("recovery_plan"),
+                )
+                with _maintenance_proposals_lock:
+                    if len(_maintenance_proposals) >= 30:
+                        _maintenance_proposals.pop(next(iter(_maintenance_proposals)), None)
+                    _maintenance_proposals[proposal.proposal_id] = {
+                        "owner_id": owner["id"], "created_at": time.time(), "proposal": proposal,
+                    }
+                review = _maintenance_approval_service.review_payload(proposal.to_dict())
+                _maintenance_history.append(owner["id"], {
+                    "proposal_id": proposal.proposal_id, "proposal_digest": proposal.proposal_digest,
+                    "risk_level": proposal.risk_level, "status": "PROPOSAL_CREATED",
+                    "affected_files": list(proposal.affected_files), "detail": proposal.title,
+                })
+                self.send_json(200, {"success": True, "proposal": review})
+            except (RepairProposalError, MaintenanceApprovalError, ValueError, TypeError) as exc:
+                self.send_json(400, {"success": False, "error": str(exc)})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Repair proposal could not be prepared safely"})
+            return
+        if self.path == "/maintenance/repair/approve":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                payload = self.read_payload()
+                proposal_id = payload.get("proposal_id")
+                with _maintenance_proposals_lock:
+                    entry = _maintenance_proposals.get(proposal_id)
+                if not isinstance(entry, dict) or entry.get("owner_id") != owner["id"] or time.time() - entry.get("created_at", 0) > 600:
+                    self.send_json(404, {"success": False, "error": "Proposal is missing, expired or belongs to another owner"})
+                    return
+                proposal = entry["proposal"]
+                result = _maintenance_approval_service.request_approval(
+                    proposal.to_dict(), owner["id"], payload.get("confirmation"),
+                )
+                _maintenance_history.append(owner["id"], {
+                    "proposal_id": proposal.proposal_id, "proposal_digest": proposal.proposal_digest,
+                    "risk_level": proposal.risk_level, "status": "OWNER_APPROVED",
+                    "affected_files": list(proposal.affected_files), "detail": "Single-use approval issued; expires in 120 seconds.",
+                })
+                self.send_json(200, result)
+            except (MaintenanceApprovalError, ValueError, TypeError) as exc:
+                self.send_json(400, {"success": False, "error": str(exc)})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Approval could not be issued safely"})
+            return
+        if self.path == "/maintenance/repair/execute":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            entry = None
+            try:
+                payload = self.read_payload()
+                proposal_id = payload.get("proposal_id")
+                with _maintenance_proposals_lock:
+                    entry = _maintenance_proposals.get(proposal_id)
+                if not isinstance(entry, dict) or entry.get("owner_id") != owner["id"] or time.time() - entry.get("created_at", 0) > 600:
+                    self.send_json(404, {"success": False, "error": "Proposal is missing, expired or belongs to another owner"})
+                    return
+                def verify_repair(paths):
+                    import subprocess
+                    python_paths = [str(_maintenance_repair_engine.project_root / item) for item in paths if item.endswith((".py", ".pyi"))]
+                    mobile_paths = [item for item in paths if item.endswith((".ts", ".tsx", ".js", ".jsx"))]
+                    for source_path in python_paths:
+                        with open(source_path, "rb") as source_file:
+                            compile(source_file.read(), source_path, "exec")
+                    if mobile_paths:
+                        tsc = _maintenance_repair_engine.project_root / "neha-mobile" / "node_modules" / ".bin" / "tsc"
+                        if not tsc.is_file():
+                            return {"success": False, "reason": "Local TypeScript compiler is unavailable; rollback required."}
+                        result = subprocess.run([str(tsc), "--noEmit"], cwd=str(tsc.parents[2]), capture_output=True, text=True, timeout=120, shell=False)
+                        if result.returncode != 0:
+                            return {"success": False, "reason": (result.stderr or result.stdout)[-3000:]}
+                    return {"success": True, "checked_python_files": len(python_paths), "checked_mobile_project": bool(mobile_paths)}
+                result = _maintenance_repair_executor.execute(
+                    entry["proposal"], approval_service=_maintenance_approval_service,
+                    approval_token=payload.get("approval_token"), owner_id=owner["id"],
+                    verification_runner=verify_repair,
+                )
+                _maintenance_history.append(owner["id"], {
+                    "proposal_id": entry["proposal"].proposal_id,
+                    "proposal_digest": entry["proposal"].proposal_digest,
+                    "risk_level": entry["proposal"].risk_level, "status": result["status"],
+                    "backup_id": result.get("backup_id", ""),
+                    "affected_files": list(entry["proposal"].affected_files),
+                    "detail": "Repair applied and verification passed.",
+                })
+                with _maintenance_proposals_lock:
+                    _maintenance_proposals.pop(proposal_id, None)
+                self.send_json(200, result)
+            except (RepairExecutionError, ValueError, TypeError) as exc:
+                try:
+                    proposal = entry.get("proposal") if isinstance(entry, dict) else None
+                    if proposal:
+                        _maintenance_history.append(owner["id"], {
+                            "proposal_id": proposal.proposal_id, "proposal_digest": proposal.proposal_digest,
+                            "risk_level": proposal.risk_level, "status": "FAILED_OR_ROLLED_BACK",
+                            "affected_files": list(proposal.affected_files), "detail": str(exc),
+                        })
+                except Exception:
+                    pass
+                self.send_json(409, {"success": False, "error": str(exc)})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Repair failed safely; inspect maintenance history and verify the working tree"})
             return
         if self.path == "/maintenance/diagnostics/run":
             owner = maintenance_sessions.verify(self.access_token())
