@@ -7,10 +7,20 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, touchMaintenanceSession, verifyMaintenanceChallenge,
-  type MaintenanceHealthReport,
+  type MaintenanceHealthItem, type MaintenanceHealthReport,
 } from '../maintenanceAuth';
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+
+function formatHealthDetail(detail: MaintenanceHealthItem['detail']): string {
+  if (typeof detail === 'string') return detail;
+  const parts: string[] = [];
+  if (typeof detail.used_percent === 'number') parts.push(detail.used_percent.toFixed(1) + '% used');
+  if (typeof detail.total_bytes === 'number') parts.push((detail.total_bytes / (1024 ** 3)).toFixed(2) + ' GB total');
+  const available = detail.available_bytes ?? detail.free_bytes;
+  if (typeof available === 'number') parts.push((available / (1024 ** 3)).toFixed(2) + ' GB free');
+  return parts.length ? parts.join(' · ') : 'Metrics available.';
+}
 
 const sections = [
   { id: 'health', number: '01', title: 'System Health', description: 'Review core service readiness and system status.' },
@@ -228,7 +238,7 @@ export default function MaintenanceScreen() {
                         <View key={key} style={styles.healthRow}>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.healthName}>{key.replace(/_/g, ' ').toUpperCase()}</Text>
-                            <Text style={styles.healthDetail}>{typeof item.detail === 'string' ? item.detail : JSON.stringify(item.detail)}</Text>
+                            <Text style={styles.healthDetail}>{formatHealthDetail(item.detail)}</Text>
                           </View>
                           <Text style={[styles.healthStatus, item.status === 'ONLINE' ? styles.healthGood : item.status === 'OFFLINE' || item.status === 'AUTH_ERROR' || item.status === 'DEGRADED' ? styles.healthBad : styles.healthNeutral]}>{item.status}</Text>
                         </View>
