@@ -144,7 +144,7 @@ class RepairEngine:
 
     def prepare_proposal(
         self, *, issue_id, title, why, how, critical_outcomes,
-        affected_files, patch, verification_steps, recovery_plan, risk_level,
+        affected_files, patch, verification_steps, recovery_plan, risk_level=None,
     ):
         """Build a proposal and snapshot file hashes; never apply the patch."""
         issue_id = self._required_text(issue_id, "issue_id", 160)
