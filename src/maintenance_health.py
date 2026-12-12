@@ -49,7 +49,7 @@ def _provider_check(name, key, url, headers):
     try:
         response = httpx.get(url, headers=headers, timeout=CHECK_TIMEOUT_SECONDS)
         if response.status_code == 200:
-            return _result("ONLINE", "Provider API responded successfully.")
+            return _result("ONLINE", "Provider model-list endpoint responded; inference was not tested.")
         if response.status_code in (401, 403):
             return _result("AUTH_ERROR", "Provider rejected its configured credentials.")
         if response.status_code == 429:
@@ -88,7 +88,7 @@ def check_cloud_memory():
     try:
         response = httpx.get(
             url, headers=headers,
-            params={"select": "id", "limit": "1"},
+            params={"select": "id", "user_id": f"eq.{cloud_memory.NEHA_CLOUD_OWNER_ID}", "limit": "1"},
             timeout=CHECK_TIMEOUT_SECONDS,
         )
         if response.status_code == 200:
