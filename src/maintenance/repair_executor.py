@@ -129,7 +129,12 @@ class RepairExecutor:
         if not backup.is_absolute():
             backup = self.root / backup
         self.backup_root = backup
+        current = self.root
         try:
+            for part in self.backup_root.relative_to(self.root).parts:
+                current = current / part
+                if current.is_symlink():
+                    raise RepairExecutionError("Backup directory cannot contain symlinks.")
             self.backup_root.resolve(strict=False).relative_to(self.root)
         except ValueError as exc:
             raise RepairExecutionError("Backup directory must remain inside the project.") from exc
@@ -155,7 +160,7 @@ class RepairExecutor:
         return resolved
 
     @staticmethod
-    def _atomic_write(path: Path, data: bytes):
+    def _atomic_write(path: Path, data: bytes, mode=None):
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, temp_name = tempfile.mkstemp(prefix=".neha-repair-", dir=str(path.parent))
         try:
@@ -163,6 +168,8 @@ class RepairExecutor:
                 handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
+            if mode is not None:
+                os.chmod(temp_name, mode)
             os.replace(temp_name, path)
         except Exception:
             try:
@@ -223,7 +230,7 @@ class RepairExecutor:
                 replacements[relative] = _apply_hunks(original_text, hunks).encode("utf-8")
 
             for relative, data in replacements.items():
-                self._atomic_write(targets[relative], data)
+                self._atomic_write(targets[relative], data, targets[relative].stat().st_mode & 0o777)
 
             verify_result = verification_runner(paths)
             if not isinstance(verify_result, Mapping) or verify_result.get("success") is not True:
