@@ -212,9 +212,45 @@ export default function MaintenanceScreen() {
               <Text style={styles.eyebrow}>SECTION {selectedSection.number}</Text>
               <Text style={styles.heading}>{selectedSection.title}</Text>
               <Text style={styles.description}>{selectedSection.description}</Text>
-              <Text style={styles.comingSoon}>
-                This section is part of the workshop foundation. Its diagnostic and maintenance functions will be added in the next development phases. No system changes can be made from this screen yet.
-              </Text>
+              {selectedSection.id === 'health' ? (
+                <>
+                  <Text style={styles.readOnlyLabel}>READ-ONLY CHECK · NO CHANGES WILL BE MADE</Text>
+                  <TouchableOpacity onPress={() => { if (sessionToken) void openSection('health'); }} disabled={healthLoading} style={styles.refreshButton}>
+                    <Text style={styles.secondaryText}>{healthLoading ? 'CHECKING…' : 'REFRESH HEALTH CHECKS'}</Text>
+                  </TouchableOpacity>
+                  {healthLoading ? <ActivityIndicator color="#8DDCFF" style={{ marginVertical: 16 }} /> : null}
+                  {!!healthError && <Text style={styles.error}>{healthError}</Text>}
+                  {healthReport ? (
+                    <>
+                      <Text style={styles.reportTimestamp}>Checked {new Date(healthReport.checked_at * 1000).toLocaleString()}</Text>
+                      <Text style={styles.healthGroupTitle}>SERVICES</Text>
+                      {Object.entries(healthReport.services).map(([key, item]) => (
+                        <View key={key} style={styles.healthRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.healthName}>{key.replace(/_/g, ' ').toUpperCase()}</Text>
+                            <Text style={styles.healthDetail}>{typeof item.detail === 'string' ? item.detail : JSON.stringify(item.detail)}</Text>
+                          </View>
+                          <Text style={[styles.healthStatus, item.status === 'ONLINE' ? styles.healthGood : item.status === 'OFFLINE' || item.status === 'AUTH_ERROR' || item.status === 'DEGRADED' ? styles.healthBad : styles.healthNeutral]}>{item.status}</Text>
+                        </View>
+                      ))}
+                      <Text style={styles.healthGroupTitle}>DEVICE RESOURCES</Text>
+                      {Object.entries(healthReport.device).map(([key, item]) => (
+                        <View key={key} style={styles.healthRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.healthName}>{key.toUpperCase()}</Text>
+                            <Text style={styles.healthDetail}>{typeof item.detail === 'string' ? item.detail : JSON.stringify(item.detail)}</Text>
+                          </View>
+                          <Text style={[styles.healthStatus, item.status === 'AVAILABLE' ? styles.healthGood : styles.healthNeutral]}>{item.status}</Text>
+                        </View>
+                      ))}
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <Text style={styles.comingSoon}>
+                  This section is part of the workshop foundation. Its diagnostic and maintenance functions will be added in the next development phases. No system changes can be made from this screen yet.
+                </Text>
+              )}
               <TouchableOpacity onPress={() => { noteActivity(); setActiveSection(null); }} style={styles.primaryButton}>
                 <Text style={styles.primaryText}>BACK TO WORKSHOP</Text>
               </TouchableOpacity>
@@ -291,4 +327,15 @@ const styles = StyleSheet.create({
   chevron: { color: '#7CAAC3', fontSize: 24, marginLeft: 9 },
   sectionPanel: { backgroundColor: '#0B131D', borderWidth: 1, borderColor: '#2B4356', borderRadius: 16, padding: 18 },
   comingSoon: { color: '#D6B98A', fontSize: 12, lineHeight: 19, marginTop: 18, backgroundColor: '#211B12', padding: 12, borderRadius: 10 },
+  readOnlyLabel: { color: '#82CDB5', fontSize: 9, fontWeight: '900', letterSpacing: 1, marginTop: 18 },
+  refreshButton: { alignSelf: 'flex-start', borderWidth: 1, borderColor: '#38546A', borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10, marginTop: 12 },
+  reportTimestamp: { color: '#7893A8', fontSize: 9, marginTop: 12 },
+  healthGroupTitle: { color: '#88B8D2', fontSize: 10, fontWeight: '900', letterSpacing: 1.5, marginTop: 18, marginBottom: 7 },
+  healthRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#101A26', borderWidth: 1, borderColor: '#243B4E', borderRadius: 10, padding: 11, marginBottom: 7 },
+  healthName: { color: '#EAF6FF', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  healthDetail: { color: '#8199AC', fontSize: 10, lineHeight: 15, marginTop: 4, paddingRight: 8 },
+  healthStatus: { fontSize: 9, fontWeight: '900', marginLeft: 8 },
+  healthGood: { color: '#70D6B0' },
+  healthBad: { color: '#FF9999' },
+  healthNeutral: { color: '#A9B7C4' },
 });
