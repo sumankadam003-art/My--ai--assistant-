@@ -27,7 +27,7 @@ class MaintenanceHistoryTests(unittest.TestCase):
             store = MaintenanceHistoryStore(Path(directory) / "history.jsonl", maximum_events=2)
             for index in range(4):
                 store.append("owner-a", {"proposal_id": str(index), "status": "TEST"})
-            self.assertEqual(len(store.list_for_owner("owner-a", limit=10 if False else 2)), 2)
+            self.assertEqual(len(store.list_for_owner("owner-a", limit=2)), 2)
 
 
 if __name__ == "__main__":
