@@ -175,3 +175,44 @@ export async function runMaintenanceDiagnostics(accessToken: string): Promise<Ma
   }
   return data as MaintenanceDiagnosticReport;
 }
+
+export type MaintenanceRepairProposal = {
+  proposal_id: string; proposal_digest: string; title: string; why: string; how: string;
+  affected_files: string[]; risk_level: 'low' | 'medium' | 'high' | 'critical';
+  risk_label: string; risk_reasons: string[]; critical_outcomes: string[];
+  verification_steps: string[]; recovery_plan: string; approval_required: boolean;
+  backup_required: boolean; backup_policy: string; extra_confirmation: string | null;
+  execution_enabled: boolean;
+};
+export type MaintenanceHistoryEvent = {
+  timestamp: number; proposal_id: string; proposal_digest: string; risk_level: string;
+  status: string; backup_id: string; affected_files: string[]; detail: string;
+};
+async function maintenanceRequest(accessToken: string, path: string, method = 'GET', body?: Record<string, unknown>) {
+  if (!API_URL || !accessToken) throw new Error('A valid maintenance session is required.');
+  const response = await fetch(API_URL + path, {
+    method,
+    headers: { Authorization: 'Bearer ' + accessToken, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const data = await response.json();
+  if (response.status === 401) throw new Error('Workshop session expired. Unlock the workshop again.');
+  if (!response.ok || data.success !== true) throw new Error(data.error || 'Maintenance request failed.');
+  return data;
+}
+export async function getMaintenanceRepairProposals(accessToken: string): Promise<MaintenanceRepairProposal[]> {
+  const data = await maintenanceRequest(accessToken, '/maintenance/repair/proposals');
+  return Array.isArray(data.proposals) ? data.proposals as MaintenanceRepairProposal[] : [];
+}
+export async function approveMaintenanceRepair(accessToken: string, proposalId: string, confirmation?: string): Promise<{ approval_token: string; expires_in_seconds: number }> {
+  const data = await maintenanceRequest(accessToken, '/maintenance/repair/approve', 'POST', { proposal_id: proposalId, ...(confirmation ? { confirmation } : {}) });
+  return { approval_token: String(data.approval_token), expires_in_seconds: Number(data.expires_in_seconds || 120) };
+}
+export async function executeMaintenanceRepair(accessToken: string, proposalId: string, approvalToken: string): Promise<{ success: boolean; status: string; backup_id: string; backup_verified: boolean; verification: Record<string, unknown> }> {
+  const data = await maintenanceRequest(accessToken, '/maintenance/repair/execute', 'POST', { proposal_id: proposalId, approval_token: approvalToken });
+  return data as { success: boolean; status: string; backup_id: string; backup_verified: boolean; verification: Record<string, unknown> };
+}
+export async function getMaintenanceHistory(accessToken: string): Promise<MaintenanceHistoryEvent[]> {
+  const data = await maintenanceRequest(accessToken, '/maintenance/history');
+  return Array.isArray(data.events) ? data.events as MaintenanceHistoryEvent[] : [];
+}
