@@ -165,7 +165,10 @@ def _read_storage():
 
 def collect_system_health():
     """Return sanitized status data suitable for the authenticated maintenance UI."""
-    # This function is called only after the backend handled an authenticated request.\n    backend_ready = True\n\n    return {
+    # This function is called only after the backend handled an authenticated request.
+    backend_ready = True
+
+    return {
         "success": True,
         "read_only": True,
         "checked_at": time.time(),
