@@ -12,7 +12,12 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from typing import Iterable, Mapping, Tuple
+from typing import Mapping, Tuple
+
+try:
+    from .risk_assessment import assess_repair_risk, risk_rank
+except ImportError:
+    from risk_assessment import assess_repair_risk, risk_rank
 
 
 _VALID_RISKS = frozenset({"low", "medium", "high", "critical"})
@@ -39,6 +44,7 @@ class RepairProposal:
     verification_steps: Tuple[str, ...]
     recovery_plan: str
     risk_level: str
+    risk_reasons: Tuple[str, ...]
     base_fingerprints: Mapping[str, str]
     proposal_digest: str
 
@@ -55,6 +61,7 @@ class RepairProposal:
             "verification_steps": list(self.verification_steps),
             "recovery_plan": self.recovery_plan,
             "risk_level": self.risk_level,
+            "risk_reasons": list(self.risk_reasons),
             "base_fingerprints": dict(self.base_fingerprints),
             "proposal_digest": self.proposal_digest,
             "execution_enabled": False,
@@ -165,6 +172,15 @@ class RepairEngine:
         if not patch_paths or patch_paths != set(normalized_paths):
             raise RepairProposalError("Patch file headers must exactly match affected_files.")
 
+        assessed_risk, risk_reasons = assess_repair_risk(normalized_paths, patch)
+        try:
+            if risk_rank(risk_level) < risk_rank(assessed_risk):
+                raise RepairProposalError("The requested risk level understates the automatically assessed risk.")
+        except ValueError as exc:
+            raise RepairProposalError("risk_level must be low, medium, high, or critical.") from exc
+        # Risk may be raised by a trusted reviewer, but never lowered below the automatic assessment.
+        effective_risk = risk_level
+
         fingerprints = {}
         for relative, path in resolved.items():
             try:
@@ -182,7 +198,8 @@ class RepairEngine:
             "patch": patch,
             "verification_steps": list(steps),
             "recovery_plan": recovery_plan,
-            "risk_level": risk_level,
+            "risk_level": effective_risk,
+            "risk_reasons": list(risk_reasons),
             "base_fingerprints": fingerprints,
         }
         digest = self._digest(payload)
@@ -197,7 +214,8 @@ class RepairEngine:
             patch=patch,
             verification_steps=steps,
             recovery_plan=recovery_plan,
-            risk_level=risk_level,
+            risk_level=effective_risk,
+            risk_reasons=risk_reasons,
             base_fingerprints=fingerprints,
             proposal_digest=digest,
         )
