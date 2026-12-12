@@ -6,8 +6,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, touchMaintenanceSession, verifyMaintenanceChallenge,
-  type MaintenanceHealthItem, type MaintenanceHealthReport,
+  closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, testMaintenanceProvider, touchMaintenanceSession, verifyMaintenanceChallenge,
+  type MaintenanceHealthItem, type MaintenanceHealthReport, type MaintenanceInferenceResult,
 } from '../maintenanceAuth';
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -47,6 +47,8 @@ export default function MaintenanceScreen() {
   const [healthReport, setHealthReport] = useState<MaintenanceHealthReport | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
   const [healthError, setHealthError] = useState('');
+  const [inferenceResults, setInferenceResults] = useState<Record<string, MaintenanceInferenceResult>>({});
+  const [inferenceLoading, setInferenceLoading] = useState<string | null>(null);
   const lastActivity = useRef(0);
   const lastServerTouch = useRef(0);
   const expiring = useRef(false);
@@ -127,6 +129,30 @@ export default function MaintenanceScreen() {
       setError(requestError instanceof Error ? requestError.message : 'Challenge verification failed.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function runInferenceTest(provider: 'gemini' | 'groq') {
+    if (!sessionToken || inferenceLoading) return;
+    noteActivity();
+    setInferenceLoading(provider);
+    setInferenceResults(current => ({
+      ...current,
+      [provider]: { success: false, provider, status: 'TESTING', detail: 'Sending a fixed test prompt; no chat history or personal data is included.' },
+    }));
+    try {
+      const result = await testMaintenanceProvider(sessionToken, provider);
+      setInferenceResults(current => ({ ...current, [provider]: result }));
+    } catch (requestError) {
+      setInferenceResults(current => ({
+        ...current,
+        [provider]: {
+          success: false, provider, status: 'FAILED',
+          detail: requestError instanceof Error ? requestError.message : 'Inference test failed.',
+        },
+      }));
+    } finally {
+      setInferenceLoading(null);
     }
   }
 
@@ -245,6 +271,26 @@ export default function MaintenanceScreen() {
                           <Text style={[styles.healthStatus, item.status === 'ONLINE' ? styles.healthGood : item.status === 'OFFLINE' || item.status === 'AUTH_ERROR' || item.status === 'DEGRADED' ? styles.healthBad : styles.healthNeutral]}>{item.status}</Text>
                         </View>
                       ))}
+                      {(['gemini', 'groq'] as const).map(provider => (
+                        <View key={provider} style={styles.inferenceTestBox}>
+                          <TouchableOpacity
+                            onPress={() => { void runInferenceTest(provider); }}
+                            disabled={inferenceLoading !== null}
+                            style={[styles.inferenceButton, inferenceLoading !== null && styles.disabledButton]}
+                          >
+                            <Text style={styles.secondaryText}>
+                              {inferenceLoading === provider ? 'TESTING ' + provider.toUpperCase() + '…' : 'TEST ' + provider.toUpperCase() + ' RESPONSE'}
+                            </Text>
+                          </TouchableOpacity>
+                          {inferenceResults[provider] ? (
+                            <Text style={styles.healthDetail}>
+                              {inferenceResults[provider].status}: {inferenceResults[provider].detail}
+                            </Text>
+                          ) : (
+                            <Text style={styles.healthDetail}>Sends one fixed, short test prompt. No conversation history is sent.</Text>
+                          )}
+                        </View>
+                      ))}
                       <Text style={styles.healthGroupTitle}>DEVICE RESOURCES</Text>
                       {Object.entries(healthReport.device).map(([key, item]) => (
                         <View key={key} style={styles.healthRow}>
@@ -350,4 +396,6 @@ const styles = StyleSheet.create({
   healthGood: { color: '#70D6B0' },
   healthBad: { color: '#FF9999' },
   healthNeutral: { color: '#A9B7C4' },
+  inferenceTestBox: { backgroundColor: '#0D1722', borderWidth: 1, borderColor: '#263D50', borderRadius: 10, padding: 11, marginBottom: 8 },
+  inferenceButton: { alignSelf: 'flex-start', borderWidth: 1, borderColor: '#38546A', borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10 },
 });
