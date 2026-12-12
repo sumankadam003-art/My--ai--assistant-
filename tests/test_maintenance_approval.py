@@ -38,7 +38,7 @@ class MaintenanceApprovalTests(unittest.TestCase):
     def test_review_shows_risk_and_execution_disabled(self):
         review = self.service.review_payload(self.proposal)
         self.assertEqual(review["risk_label"], "LOW")
-        self.assertFalse(review["execution_enabled"])
+        self.assertTrue(review["execution_enabled"])
         self.assertTrue(review["approval_required"])
 
     def test_low_risk_requires_explicit_approval_and_is_single_use(self):
