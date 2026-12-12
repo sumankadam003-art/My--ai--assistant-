@@ -527,6 +527,23 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
         self.send_json(200, {"ok": True})
 
     def do_GET(self):
+        if self.path == "/maintenance/repair/proposals":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                with _maintenance_proposals_lock:
+                    entries = list(_maintenance_proposals.values())
+                proposals = [
+                    _maintenance_approval_service.review_payload(item["proposal"].to_dict())
+                    for item in entries
+                    if item.get("owner_id") == owner["id"] and time.time() - item.get("created_at", 0) <= 600
+                ]
+                self.send_json(200, {"success": True, "proposals": proposals})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Repair proposals are unavailable"})
+            return
         if self.path == "/maintenance/history":
             owner = maintenance_sessions.verify(self.access_token())
             if not owner:
