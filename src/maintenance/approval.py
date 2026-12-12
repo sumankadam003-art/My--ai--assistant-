@@ -50,6 +50,7 @@ class MaintenanceApprovalService:
             "why": proposal["why"],
             "how": proposal["how"],
             "affected_files": list(proposal["affected_files"]),
+            "patch": proposal.get("patch", ""),
             "risk_level": level,
             "risk_label": level.upper(),
             "critical_outcomes": list(proposal["critical_outcomes"]),
