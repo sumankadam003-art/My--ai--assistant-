@@ -45,6 +45,7 @@ class MaintenanceHealthTests(unittest.TestCase):
     def test_cloud_memory_success_is_read_only_get(self):
         with (
             patch.object(maintenance_health.cloud_memory, "is_configured", return_value=True),
+            patch.object(maintenance_health.cloud_memory, "NEHA_CLOUD_OWNER_ID", "owner-1"),
             patch.object(maintenance_health.cloud_memory, "SUPABASE_URL", "https://example.invalid"),
             patch.object(maintenance_health.cloud_memory, "_headers", return_value={"Authorization": "Bearer secret"}),
             patch.object(maintenance_health.httpx, "get", return_value=Mock(status_code=200)) as request,
@@ -52,7 +53,7 @@ class MaintenanceHealthTests(unittest.TestCase):
             result = maintenance_health.check_cloud_memory()
         self.assertEqual(result["status"], "ONLINE")
         self.assertEqual(request.call_args.args[0], "https://example.invalid/rest/v1/neha_memories")
-        self.assertEqual(request.call_args.kwargs["params"], {"select": "id", "limit": "1"})
+        self.assertEqual(request.call_args.kwargs["params"], {"select": "id", "user_id": "eq.owner-1", "limit": "1"})
         self.assertNotIn("secret", repr(result))
 
     def test_local_ai_reports_offline_when_health_endpoint_is_unreachable(self):
