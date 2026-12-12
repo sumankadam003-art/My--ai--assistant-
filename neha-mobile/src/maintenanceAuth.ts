@@ -178,7 +178,7 @@ export async function runMaintenanceDiagnostics(accessToken: string): Promise<Ma
 
 export type MaintenanceRepairProposal = {
   proposal_id: string; proposal_digest: string; title: string; why: string; how: string;
-  affected_files: string[]; risk_level: 'low' | 'medium' | 'high' | 'critical';
+  affected_files: string[]; patch: string; risk_level: 'low' | 'medium' | 'high' | 'critical';
   risk_label: string; risk_reasons: string[]; critical_outcomes: string[];
   verification_steps: string[]; recovery_plan: string; approval_required: boolean;
   backup_required: boolean; backup_policy: string; extra_confirmation: string | null;
