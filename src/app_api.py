@@ -24,7 +24,7 @@ try:
     from .control_plane.execution import CentralExecutionEngine
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from .maintenance_session import MaintenanceSessionStore
-    from .maintenance_health import collect_system_health
+    from .maintenance_health import collect_system_health, test_provider_inference
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
     from .control_plane.execution_journal import PersistentExecutionJournal
@@ -46,7 +46,7 @@ except ImportError:
     from control_plane.execution import CentralExecutionEngine
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from maintenance_session import MaintenanceSessionStore
-    from maintenance_health import collect_system_health
+    from maintenance_health import collect_system_health, test_provider_inference
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
     from control_plane.execution_journal import PersistentExecutionJournal
@@ -646,6 +646,25 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
         if self.path == "/maintenance/auth/logout":
             revoked = maintenance_sessions.revoke(self.access_token())
             self.send_json(200 if revoked else 401, {"success": bool(revoked)})
+            return
+        if self.path == "/maintenance/health/inference":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                payload = self.read_payload()
+                provider = payload.get("provider")
+                if provider not in ("gemini", "groq"):
+                    self.send_json(400, {"success": False, "error": "Choose Gemini or Groq."})
+                    return
+                result = test_provider_inference(provider)
+                status = 200 if result["status"] == "ONLINE" else 503
+                self.send_json(status, {"success": result["status"] == "ONLINE", "provider": provider, **result})
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                self.send_json(400, {"success": False, "error": "Invalid inference test request"})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Inference test could not be completed safely"})
             return
         if self.path == "/auth/challenge":
             try:
