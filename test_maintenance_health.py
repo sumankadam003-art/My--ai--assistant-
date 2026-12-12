@@ -56,6 +56,23 @@ class MaintenanceHealthTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["params"], {"select": "id", "user_id": "eq.owner-1", "limit": "1"})
         self.assertNotIn("secret", repr(result))
 
+    def test_provider_inference_uses_fixed_prompt_without_history(self):
+        with patch("gemini_brain.ask_gemini", return_value="NEHA HEALTH CHECK OK") as ask:
+            result = maintenance_health.test_provider_inference("gemini")
+        self.assertEqual(result["status"], "ONLINE")
+        ask.assert_called_once_with("Reply with exactly: NEHA HEALTH CHECK OK", [])
+
+    def test_provider_inference_failure_does_not_expose_provider_error(self):
+        with patch("groq_brain.ask_groq", side_effect=RuntimeError("private credential detail")) as ask:
+            result = maintenance_health.test_provider_inference("groq")
+        self.assertEqual(result["status"], "FAILED")
+        self.assertNotIn("private credential detail", repr(result))
+        ask.assert_called_once()
+
+    def test_provider_inference_rejects_unknown_provider(self):
+        result = maintenance_health.test_provider_inference("openai")
+        self.assertEqual(result["status"], "INVALID_PROVIDER")
+
     def test_local_ai_reports_not_configured_without_health_address(self):
         with patch.object(maintenance_health, "LOCAL_AI_HEALTH_URL", ""):
             with patch.object(maintenance_health.urllib.request, "urlopen") as request:
