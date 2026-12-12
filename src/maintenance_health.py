@@ -196,3 +196,33 @@ def collect_system_health():
             "storage": _read_storage(),
         },
     }
+
+
+def test_provider_inference(provider):
+    """Run a fixed, tiny prompt against one provider; never include user data."""
+    if provider == "gemini":
+        from gemini_brain import ask_gemini
+        ask = ask_gemini
+        label = "Gemini"
+    elif provider == "groq":
+        from groq_brain import ask_groq
+        ask = ask_groq
+        label = "Groq"
+    else:
+        return _result("INVALID_PROVIDER", "Choose Gemini or Groq.")
+
+    prompt = "Reply with exactly: NEHA HEALTH CHECK OK"
+    try:
+        answer = ask(prompt, [])
+        if not isinstance(answer, str) or not answer.strip():
+            return _result("FAILED", label + " returned an empty test response.")
+        return _result("ONLINE", label + " generated a test response successfully.")
+    except Exception as error:
+        message = str(error)
+        if "HTTP status 401" in message or "HTTP status 403" in message:
+            return _result("AUTH_ERROR", label + " rejected the configured credentials.")
+        if "HTTP status 429" in message:
+            return _result("RATE_LIMITED", label + " is reachable but rate-limited.")
+        if "timed out" in message.lower() or "timeout" in message.lower():
+            return _result("TIMEOUT", label + " inference test timed out.")
+        return _result("FAILED", label + " could not complete the inference test.")
