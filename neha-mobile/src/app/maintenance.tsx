@@ -6,7 +6,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  closeMaintenanceSession, getMaintenanceChallenge, touchMaintenanceSession, verifyMaintenanceChallenge,
+  closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, touchMaintenanceSession, verifyMaintenanceChallenge,
+  type MaintenanceHealthReport,
 } from '../maintenanceAuth';
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -31,6 +32,9 @@ export default function MaintenanceScreen() {
   const [loading, setLoading] = useState(true);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<string | null>(null);
+  const [healthReport, setHealthReport] = useState<MaintenanceHealthReport | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+  const [healthError, setHealthError] = useState('');
   const lastActivity = useRef(0);
   const lastServerTouch = useRef(0);
   const expiring = useRef(false);
@@ -111,6 +115,21 @@ export default function MaintenanceScreen() {
       setError(requestError instanceof Error ? requestError.message : 'Challenge verification failed.');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function openSection(sectionId: string) {
+    noteActivity();
+    setActiveSection(sectionId);
+    if (sectionId !== 'health' || !sessionToken) return;
+    setHealthLoading(true);
+    setHealthError('');
+    try {
+      setHealthReport(await getMaintenanceHealth(sessionToken));
+    } catch (requestError) {
+      setHealthError(requestError instanceof Error ? requestError.message : 'Health report unavailable.');
+    } finally {
+      setHealthLoading(false);
     }
   }
 
@@ -207,7 +226,7 @@ export default function MaintenanceScreen() {
               {sections.map(section => (
                 <TouchableOpacity
                   key={section.id}
-                  onPress={() => { noteActivity(); setActiveSection(section.id); }}
+                  onPress={() => { void openSection(section.id); }}
                   style={styles.sectionCard}
                 >
                   <Text style={styles.sectionNumber}>{section.number}</Text>
