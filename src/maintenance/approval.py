@@ -55,10 +55,12 @@ class MaintenanceApprovalService:
             "critical_outcomes": list(proposal["critical_outcomes"]),
             "verification_steps": list(proposal["verification_steps"]),
             "recovery_plan": proposal["recovery_plan"],
+            "risk_reasons": list(proposal.get("risk_reasons", [])),
             "approval_required": True,
-            "backup_required": level in {"high", "critical"},
+            "backup_required": True,
+            "backup_policy": "A verified copy of every affected file is created before the first write.",
             "extra_confirmation": _CONFIRMATIONS.get(level),
-            "execution_enabled": False,
+            "execution_enabled": True,
         }
 
     def request_approval(self, proposal: Mapping, owner_id: str, confirmation=None):
@@ -80,7 +82,7 @@ class MaintenanceApprovalService:
             "expires_in_seconds": self._store.ttl_seconds,
             "proposal_digest": review["proposal_digest"],
             "risk_level": review["risk_level"],
-            "execution_enabled": False,
+            "execution_enabled": True,
         }
 
     def consume_approval(self, token: str, proposal: Mapping, owner_id: str):
