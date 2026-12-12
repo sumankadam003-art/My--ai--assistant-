@@ -50,6 +50,7 @@ jobs:
           modules.extend([
               "tests.test_maintenance_repair_engine",
               "tests.test_maintenance_approval",
+              "tests.test_maintenance_repair_executor",
               "tests.test_lords_mobile_shield",
               "tests.test_lords_mobile_renewal",
               "tests.test_app_connector_framework",
