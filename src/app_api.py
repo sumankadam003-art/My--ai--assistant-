@@ -25,6 +25,7 @@ try:
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from .maintenance_session import MaintenanceSessionStore
     from .maintenance_health import collect_system_health, test_provider_inference
+    from .maintenance_diagnostics import run_diagnostics
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
     from .control_plane.execution_journal import PersistentExecutionJournal
@@ -47,6 +48,7 @@ except ImportError:
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from maintenance_session import MaintenanceSessionStore
     from maintenance_health import collect_system_health, test_provider_inference
+    from maintenance_diagnostics import run_diagnostics
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
     from control_plane.execution_journal import PersistentExecutionJournal
@@ -653,7 +655,6 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
                 return
             try:
-                from maintenance_diagnostics import run_diagnostics
                 self.send_json(200, run_diagnostics())
             except Exception:
                 self.send_json(503, {"success": False, "error": "Diagnostics could not be completed safely"})
