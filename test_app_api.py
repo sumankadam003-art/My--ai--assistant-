@@ -504,6 +504,29 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertEqual(handle.call_args.kwargs["user_id"], app_api.NEHA_CLOUD_OWNER_ID or None)
         self.assertNotIn("pending_plan", result)
 
+    def test_maintenance_inference_requires_workshop_session(self):
+        with patch.object(app_api, "test_provider_inference") as inference:
+            status, result = self.request("POST", "/maintenance/health/inference", {"provider": "gemini"}, token="invalid")
+        self.assertEqual(status, 401)
+        inference.assert_not_called()
+
+    def test_maintenance_inference_uses_fixed_provider_test_for_authorized_session(self):
+        token = app_api.maintenance_sessions.issue("test-owner")["access_token"]
+        expected = {"status": "ONLINE", "detail": "Gemini generated a test response successfully."}
+        with patch.object(app_api, "test_provider_inference", return_value=expected) as inference:
+            status, result = self.request("POST", "/maintenance/health/inference", {"provider": "gemini"}, token=token)
+        self.assertEqual(status, 200)
+        self.assertTrue(result["success"])
+        self.assertEqual(result["provider"], "gemini")
+        inference.assert_called_once_with("gemini")
+
+    def test_maintenance_inference_rejects_unknown_provider(self):
+        token = app_api.maintenance_sessions.issue("test-owner")["access_token"]
+        with patch.object(app_api, "test_provider_inference") as inference:
+            status, result = self.request("POST", "/maintenance/health/inference", {"provider": "openai"}, token=token)
+        self.assertEqual(status, 400)
+        inference.assert_not_called()
+
     def test_maintenance_health_requires_a_workshop_session(self):
         with patch.object(app_api, "collect_system_health") as collect:
             status, result = self.request("GET", "/maintenance/health", token="invalid")
