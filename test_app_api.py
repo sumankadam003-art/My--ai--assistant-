@@ -504,6 +504,22 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertEqual(handle.call_args.kwargs["user_id"], app_api.NEHA_CLOUD_OWNER_ID or None)
         self.assertNotIn("pending_plan", result)
 
+    def test_maintenance_health_requires_a_workshop_session(self):
+        with patch.object(app_api, "collect_system_health") as collect:
+            status, result = self.request("GET", "/maintenance/health", token="invalid")
+        self.assertEqual(status, 401)
+        self.assertFalse(result["success"])
+        collect.assert_not_called()
+
+    def test_maintenance_health_returns_read_only_report_for_workshop_session(self):
+        token = app_api.maintenance_sessions.issue("test-owner")["access_token"]
+        expected = {"success": True, "read_only": True, "services": {}, "device": {}}
+        with patch.object(app_api, "collect_system_health", return_value=expected) as collect:
+            status, result = self.request("GET", "/maintenance/health", token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(result, expected)
+        collect.assert_called_once_with()
+
     def test_challenge_login_routes_are_available(self):
         status, challenge = self.request("POST", "/auth/challenge", {})
         self.assertEqual(status, 200)
