@@ -7,7 +7,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, testMaintenanceProvider, touchMaintenanceSession, verifyMaintenanceChallenge,
-  runMaintenanceDiagnostics,
+  runMaintenanceDiagnostics, getMaintenanceRepairProposals, approveMaintenanceRepair, executeMaintenanceRepair, getMaintenanceHistory,
+  type MaintenanceRepairProposal, type MaintenanceHistoryEvent,
   type MaintenanceDiagnosticReport, type MaintenanceHealthItem, type MaintenanceHealthReport, type MaintenanceInferenceResult,
 } from '../maintenanceAuth';
 
@@ -53,6 +54,13 @@ export default function MaintenanceScreen() {
   const [diagnosticReport, setDiagnosticReport] = useState<MaintenanceDiagnosticReport | null>(null);
   const [diagnosticLoading, setDiagnosticLoading] = useState(false);
   const [diagnosticError, setDiagnosticError] = useState('');
+  const [repairProposals, setRepairProposals] = useState<MaintenanceRepairProposal[]>([]);
+  const [selectedProposal, setSelectedProposal] = useState<MaintenanceRepairProposal | null>(null);
+  const [repairConfirmation, setRepairConfirmation] = useState('');
+  const [repairApprovalToken, setRepairApprovalToken] = useState('');
+  const [repairBusy, setRepairBusy] = useState(false);
+  const [repairMessage, setRepairMessage] = useState('');
+  const [maintenanceHistory, setMaintenanceHistory] = useState<MaintenanceHistoryEvent[]>([]);
   const lastActivity = useRef(0);
   const lastServerTouch = useRef(0);
   const expiring = useRef(false);
@@ -174,6 +182,67 @@ export default function MaintenanceScreen() {
     }
   }
 
+  async function refreshRepairProposals() {
+    if (!sessionToken || repairBusy) return;
+    noteActivity();
+    setRepairBusy(true);
+    setRepairMessage('');
+    setRepairApprovalToken('');
+    try {
+      setRepairProposals(await getMaintenanceRepairProposals(sessionToken));
+    } catch (requestError) {
+      setRepairMessage(requestError instanceof Error ? requestError.message : 'Repair proposals unavailable.');
+    } finally {
+      setRepairBusy(false);
+    }
+  }
+
+  async function approveSelectedRepair() {
+    if (!sessionToken || !selectedProposal || repairBusy) return;
+    setRepairBusy(true);
+    setRepairMessage('');
+    try {
+      const result = await approveMaintenanceRepair(sessionToken, selectedProposal.proposal_id, repairConfirmation || undefined);
+      setRepairApprovalToken(result.approval_token);
+      setRepairMessage('Approval issued. It expires in ' + result.expires_in_seconds + ' seconds. Execution still requires your separate confirmation.');
+    } catch (requestError) {
+      setRepairMessage(requestError instanceof Error ? requestError.message : 'Approval failed.');
+    } finally {
+      setRepairBusy(false);
+    }
+  }
+
+  async function executeSelectedRepair() {
+    if (!sessionToken || !selectedProposal || !repairApprovalToken || repairBusy) return;
+    setRepairBusy(true);
+    setRepairMessage('');
+    try {
+      const result = await executeMaintenanceRepair(sessionToken, selectedProposal.proposal_id, repairApprovalToken);
+      setRepairApprovalToken('');
+      setRepairMessage('Result: ' + result.status + '. Verified backup: ' + result.backup_id + '.');
+      setSelectedProposal(null);
+      setRepairConfirmation('');
+      setRepairProposals(await getMaintenanceRepairProposals(sessionToken));
+    } catch (requestError) {
+      setRepairApprovalToken('');
+      setRepairMessage(requestError instanceof Error ? requestError.message : 'Execution failed safely.');
+    } finally {
+      setRepairBusy(false);
+    }
+  }
+
+  async function refreshMaintenanceHistory() {
+    if (!sessionToken || repairBusy) return;
+    setRepairBusy(true);
+    try {
+      setMaintenanceHistory(await getMaintenanceHistory(sessionToken));
+    } catch (requestError) {
+      setRepairMessage(requestError instanceof Error ? requestError.message : 'Maintenance history unavailable.');
+    } finally {
+      setRepairBusy(false);
+    }
+  }
+
   async function openSection(sectionId: string) {
     noteActivity();
     setActiveSection(sectionId);
@@ -190,6 +259,10 @@ export default function MaintenanceScreen() {
       }
     } else if (sectionId === 'diagnostics') {
       await runDiagnostics();
+    } else if (sectionId === 'repair') {
+      await refreshRepairProposals();
+    } else if (sectionId === 'history') {
+      await refreshMaintenanceHistory();
     }
   }
 
@@ -356,6 +429,67 @@ export default function MaintenanceScreen() {
                     </>
                   ) : null}
                 </>
+              ) : selectedSection.id === 'repair' ? (
+                <>
+                  <Text style={styles.readOnlyLabel}>REVIEW FIRST · NO CHANGE WITHOUT YOUR APPROVAL</Text>
+                  <Text style={styles.healthDetail}>Neha's repair proposals appear here after the backend prepares and fingerprints an exact patch. Each approval is single-use and expires after 120 seconds.</Text>
+                  <TouchableOpacity onPress={() => { void refreshRepairProposals(); }} disabled={repairBusy} style={styles.refreshButton}>
+                    <Text style={styles.secondaryText}>{repairBusy ? 'LOADING…' : 'REFRESH REPAIR PROPOSALS'}</Text>
+                  </TouchableOpacity>
+                  {!!repairMessage && <Text style={styles.healthDetail}>{repairMessage}</Text>}
+                  {repairProposals.length === 0 ? <Text style={styles.comingSoon}>No pending repair proposals. Diagnostics are read-only; proposal generation must be initiated by Neha's repair planner.</Text> : null}
+                  {repairProposals.map(item => (
+                    <TouchableOpacity key={item.proposal_id} onPress={() => { setSelectedProposal(item); setRepairApprovalToken(''); setRepairConfirmation(''); }} style={[styles.diagnosticCard, selectedProposal?.proposal_id === item.proposal_id && { borderColor: '#8DDCFF' }]}>
+                      <Text style={styles.healthName}>{item.title}</Text>
+                      <Text style={[styles.healthStatus, { color: item.risk_level === 'critical' ? '#FF7777' : item.risk_level === 'high' ? '#FFB36B' : item.risk_level === 'medium' ? '#F0D477' : '#8DDCFF' }]}>{item.risk_label} RISK</Text>
+                      <Text style={styles.healthDetail}>{item.affected_files.join('\n')}</Text>
+                    </TouchableOpacity>
+                  ))}
+                  {selectedProposal ? (
+                    <View style={styles.diagnosticCard}>
+                      <Text style={styles.healthGroupTitle}>PROPOSAL REVIEW</Text>
+                      <Text style={styles.healthName}>{selectedProposal.title}</Text>
+                      <Text style={styles.healthDetail}>Why: {selectedProposal.why}</Text>
+                      <Text style={styles.healthDetail}>How: {selectedProposal.how}</Text>
+                      <Text style={styles.healthDetail}>Risk reasons: {selectedProposal.risk_reasons.join(' ')}</Text>
+                      <Text style={styles.healthDetail}>Files: {selectedProposal.affected_files.join(', ')}</Text>
+                      <Text style={styles.healthGroupTitle}>EXPECTED OUTCOMES</Text>
+                      {selectedProposal.critical_outcomes.map((item, index) => <Text key={index} style={styles.healthDetail}>• {item}</Text>)}
+                      <Text style={styles.healthGroupTitle}>VERIFICATION</Text>
+                      {selectedProposal.verification_steps.map((item, index) => <Text key={index} style={styles.healthDetail}>• {item}</Text>)}
+                      <Text style={styles.healthGroupTitle}>RECOVERY PLAN</Text>
+                      <Text style={styles.healthDetail}>{selectedProposal.recovery_plan}</Text>
+                      <Text style={styles.healthDetail}>{selectedProposal.backup_policy}</Text>
+                      {selectedProposal.extra_confirmation ? (
+                        <TextInput value={repairConfirmation} onChangeText={setRepairConfirmation} placeholder={selectedProposal.extra_confirmation} placeholderTextColor="#7891A5" autoCapitalize="characters" style={styles.answerInput} />
+                      ) : null}
+                      {!repairApprovalToken ? (
+                        <TouchableOpacity onPress={() => { void approveSelectedRepair(); }} disabled={repairBusy || (!!selectedProposal.extra_confirmation && repairConfirmation !== selectedProposal.extra_confirmation)} style={[styles.primaryButton, repairBusy && styles.disabledButton]}>
+                          <Text style={styles.primaryText}>I REVIEWED THIS · APPROVE</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <TouchableOpacity onPress={() => { void executeSelectedRepair(); }} disabled={repairBusy} style={[styles.primaryButton, repairBusy && styles.disabledButton]}>
+                          <Text style={styles.primaryText}>EXECUTE APPROVED REPAIR</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ) : null}
+                </>
+              ) : selectedSection.id === 'history' ? (
+                <>
+                  <Text style={styles.readOnlyLabel}>OWNER-ONLY MAINTENANCE HISTORY</Text>
+                  <TouchableOpacity onPress={() => { void refreshMaintenanceHistory(); }} disabled={repairBusy} style={styles.refreshButton}><Text style={styles.secondaryText}>REFRESH HISTORY</Text></TouchableOpacity>
+                  {maintenanceHistory.map((item, index) => (
+                    <View key={item.proposal_id + item.timestamp + index} style={styles.diagnosticCard}>
+                      <Text style={styles.healthName}>{item.status} · {item.risk_level.toUpperCase()}</Text>
+                      <Text style={styles.healthDetail}>{new Date(item.timestamp * 1000).toLocaleString()}</Text>
+                      <Text style={styles.healthDetail}>{item.detail}</Text>
+                      <Text style={styles.healthDetail}>{item.affected_files.join(', ')}</Text>
+                      {!!item.backup_id && <Text style={styles.healthDetail}>Backup: {item.backup_id}</Text>}
+                    </View>
+                  ))}
+                  {maintenanceHistory.length === 0 ? <Text style={styles.healthDetail}>No maintenance events recorded yet.</Text> : null}
+                </>
               ) : (
                 <Text style={styles.comingSoon}>
                   This section is part of the workshop foundation. Its maintenance functions will be added in later development phases. No system changes can be made from this screen yet.
@@ -368,7 +502,7 @@ export default function MaintenanceScreen() {
           ) : (
             <>
               <Text style={styles.sectionHeading}>MAINTENANCE SECTIONS</Text>
-              <Text style={styles.sectionIntro}>Choose a section to inspect. Maintenance operations are not enabled in this foundation phase.</Text>
+              <Text style={styles.sectionIntro}>Choose a section. Repair execution requires an exact proposal, verified backup, owner approval and successful post-change verification.</Text>
               {sections.map(section => (
                 <TouchableOpacity
                   key={section.id}
