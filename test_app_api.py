@@ -527,6 +527,24 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertEqual(status, 400)
         inference.assert_not_called()
 
+    def test_maintenance_diagnostics_requires_workshop_session(self):
+        with patch.object(app_api, "run_diagnostics") as run:
+            status, result = self.request("POST", "/maintenance/diagnostics/run", token="invalid")
+        self.assertEqual(status, 401)
+        run.assert_not_called()
+
+    def test_maintenance_diagnostics_returns_read_only_report_for_authorized_session(self):
+        token = app_api.maintenance_sessions.issue("test-owner")["access_token"]
+        expected = {
+            "success": True, "read_only": True, "inference_performed": False,
+            "personal_data_accessed": False, "findings": [],
+        }
+        with patch.object(app_api, "run_diagnostics", return_value=expected) as run:
+            status, result = self.request("POST", "/maintenance/diagnostics/run", token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(result, expected)
+        run.assert_called_once_with()
+
     def test_maintenance_health_requires_a_workshop_session(self):
         with patch.object(app_api, "collect_system_health") as collect:
             status, result = self.request("GET", "/maintenance/health", token="invalid")
