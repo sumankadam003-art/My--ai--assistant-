@@ -56,8 +56,18 @@ class MaintenanceHealthTests(unittest.TestCase):
         self.assertEqual(request.call_args.kwargs["params"], {"select": "id", "user_id": "eq.owner-1", "limit": "1"})
         self.assertNotIn("secret", repr(result))
 
-    def test_local_ai_reports_offline_when_health_endpoint_is_unreachable(self):
-        with patch.object(maintenance_health.urllib.request, "urlopen", side_effect=OSError("offline")):
+    def test_local_ai_reports_not_configured_without_health_address(self):
+        with patch.object(maintenance_health, "LOCAL_AI_HEALTH_URL", ""):
+            with patch.object(maintenance_health.urllib.request, "urlopen") as request:
+                result = maintenance_health.check_local_ai()
+        self.assertEqual(result["status"], "NOT_CONFIGURED")
+        request.assert_not_called()
+
+    def test_local_ai_reports_offline_when_configured_health_endpoint_is_unreachable(self):
+        with (
+            patch.object(maintenance_health, "LOCAL_AI_HEALTH_URL", "http://127.0.0.1:8080/health"),
+            patch.object(maintenance_health.urllib.request, "urlopen", side_effect=OSError("offline")),
+        ):
             result = maintenance_health.check_local_ai()
         self.assertEqual(result["status"], "OFFLINE")
 
