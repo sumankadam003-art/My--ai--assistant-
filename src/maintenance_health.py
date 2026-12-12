@@ -17,7 +17,7 @@ except ImportError:
 
 
 KEY_FILE = Path.home() / ".config/neha-assistant/.env"
-LOCAL_AI_HEALTH_URL = os.getenv("NEHA_LOCAL_AI_HEALTH_URL", "http://127.0.0.1:8080/health")
+LOCAL_AI_HEALTH_URL = os.getenv("NEHA_LOCAL_AI_HEALTH_URL", "").strip()
 CHECK_TIMEOUT_SECONDS = 2.0
 
 
@@ -105,6 +105,8 @@ def check_cloud_memory():
 
 
 def check_local_ai():
+    if not LOCAL_AI_HEALTH_URL:
+        return _result("NOT_CONFIGURED", "No local model server health address is configured.")
     request = urllib.request.Request(LOCAL_AI_HEALTH_URL, method="GET")
     try:
         with urllib.request.urlopen(request, timeout=CHECK_TIMEOUT_SECONDS) as response:
