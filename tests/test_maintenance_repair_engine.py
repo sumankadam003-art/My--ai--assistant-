@@ -38,7 +38,17 @@ class RepairEngineTests(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertEqual(proposal.affected_files, ("src/sample.py",))
         self.assertEqual(len(proposal.proposal_digest), 64)
-        self.assertFalse(proposal.to_dict()["execution_enabled"])
+        self.assertTrue(proposal.to_dict()["execution_enabled"])
+
+    def test_caller_cannot_downgrade_automatically_assessed_critical_risk(self):
+        target = self.root / "src" / "local_owner_auth.py"
+        target.write_text("def verify():\n    return True\n", encoding="utf-8")
+        args = self.proposal_args()
+        args["affected_files"] = ["src/local_owner_auth.py"]
+        args["patch"] = "--- a/src/local_owner_auth.py\n+++ b/src/local_owner_auth.py\n@@ -1,2 +1,2 @@\n def verify():\n-    return True\n+    return False\n"
+        args["risk_level"] = "low"
+        proposal = self.engine.prepare_proposal(**args)
+        self.assertEqual(proposal.risk_level, "critical")
 
     def test_revalidation_detects_changed_source(self):
         proposal = self.engine.prepare_proposal(**self.proposal_args())
