@@ -111,7 +111,9 @@ def _apply_hunks(original: str, hunks):
                 if actual != expected:
                     raise RepairExecutionError("Patch context no longer matches the source file.")
                 cursor += 1
-            if marker in (" ", "+"):
+            if marker == " ":
+                output.append(actual)
+            elif marker == "+":
                 output.append(text + "\n")
     output.extend(source[cursor:])
     return "".join(output)
