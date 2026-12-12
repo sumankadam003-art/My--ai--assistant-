@@ -64,7 +64,7 @@ class RepairProposal:
             "risk_reasons": list(self.risk_reasons),
             "base_fingerprints": dict(self.base_fingerprints),
             "proposal_digest": self.proposal_digest,
-            "execution_enabled": False,
+            "execution_enabled": True,
         }
 
 
@@ -153,9 +153,6 @@ class RepairEngine:
         how = self._required_text(how, "how")
         recovery_plan = self._required_text(recovery_plan, "recovery_plan")
         patch = self._required_text(patch, "patch", 50000)
-        if risk_level not in _VALID_RISKS:
-            raise RepairProposalError("risk_level must be low, medium, high, or critical.")
-
         outcomes = self._text_list(critical_outcomes, "critical_outcomes")
         steps = self._text_list(verification_steps, "verification_steps")
         if not isinstance(affected_files, (list, tuple)) or not affected_files or len(affected_files) > 20:
@@ -173,13 +170,8 @@ class RepairEngine:
             raise RepairProposalError("Patch file headers must exactly match affected_files.")
 
         assessed_risk, risk_reasons = assess_repair_risk(normalized_paths, patch)
-        try:
-            if risk_rank(risk_level) < risk_rank(assessed_risk):
-                raise RepairProposalError("The requested risk level understates the automatically assessed risk.")
-        except ValueError as exc:
-            raise RepairProposalError("risk_level must be low, medium, high, or critical.") from exc
-        # Risk may be raised by a trusted reviewer, but never lowered below the automatic assessment.
-        effective_risk = risk_level
+        # Risk is assigned exclusively by deterministic policy; caller labels are ignored.
+        effective_risk = assessed_risk
 
         fingerprints = {}
         for relative, path in resolved.items():
@@ -239,5 +231,5 @@ class RepairEngine:
             "status": "CURRENT" if not changed else "STALE",
             "changed_files": changed,
             "proposal_digest": proposal.proposal_digest,
-            "execution_enabled": False,
+            "execution_enabled": True,
         }
