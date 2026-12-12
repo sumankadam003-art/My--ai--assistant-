@@ -112,7 +112,7 @@ def _apply_hunks(original: str, hunks):
                     raise RepairExecutionError("Patch context no longer matches the source file.")
                 cursor += 1
             if marker in (" ", "+"):
-                output.append(text + ("\n" if line[1:] else ""))
+                output.append(text + "\n")
     output.extend(source[cursor:])
     return "".join(output)
 
