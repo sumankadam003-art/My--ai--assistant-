@@ -139,3 +139,39 @@ export async function testMaintenanceProvider(
     detail: String(data.detail),
   };
 }
+
+export type MaintenanceDiagnosticFinding = {
+  id: string;
+  category: string;
+  status: string;
+  evidence: string;
+  probable_cause: string;
+  next_step: string;
+};
+
+export type MaintenanceDiagnosticReport = {
+  success: true;
+  read_only: true;
+  inference_performed: false;
+  personal_data_accessed: false;
+  started_at: number;
+  completed_at: number;
+  duration_ms: number;
+  overall_status: string;
+  summary: Record<string, number>;
+  findings: MaintenanceDiagnosticFinding[];
+};
+
+export async function runMaintenanceDiagnostics(accessToken: string): Promise<MaintenanceDiagnosticReport> {
+  if (!API_URL || !accessToken) throw new Error('A valid maintenance session is required.');
+  const response = await fetch(API_URL + '/maintenance/diagnostics/run', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + accessToken },
+  });
+  const data = await response.json();
+  if (response.status === 401) throw new Error('Workshop session expired. Unlock the workshop again.');
+  if (!response.ok || data.success !== true || data.read_only !== true) {
+    throw new Error(data.error || 'Diagnostics could not be completed.');
+  }
+  return data as MaintenanceDiagnosticReport;
+}
