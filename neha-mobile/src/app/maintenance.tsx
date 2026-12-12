@@ -15,10 +15,12 @@ const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 function formatHealthDetail(detail: MaintenanceHealthItem['detail']): string {
   if (typeof detail === 'string') return detail;
   const parts: string[] = [];
-  if (typeof detail.used_percent === 'number') parts.push(detail.used_percent.toFixed(1) + '% used');
-  if (typeof detail.total_bytes === 'number') parts.push((detail.total_bytes / (1024 ** 3)).toFixed(2) + ' GB total');
+  const gb = (bytes: number) => (bytes / (1024 ** 3)).toFixed(2) + ' GB';
+  if (typeof detail.used_bytes === 'number') parts.push(gb(detail.used_bytes) + ' used');
+  if (typeof detail.total_bytes === 'number') parts.push(gb(detail.total_bytes) + ' total');
   const available = detail.available_bytes ?? detail.free_bytes;
-  if (typeof available === 'number') parts.push((available / (1024 ** 3)).toFixed(2) + ' GB free');
+  if (typeof available === 'number') parts.push(gb(available) + (detail.available_bytes !== undefined ? ' available' : ' free'));
+  if (typeof detail.used_percent === 'number') parts.push(detail.used_percent.toFixed(1) + '% used');
   return parts.length ? parts.join(' · ') : 'Metrics available.';
 }
 
@@ -248,7 +250,7 @@ export default function MaintenanceScreen() {
                         <View key={key} style={styles.healthRow}>
                           <View style={{ flex: 1 }}>
                             <Text style={styles.healthName}>{key.toUpperCase()}</Text>
-                            <Text style={styles.healthDetail}>{typeof item.detail === 'string' ? item.detail : JSON.stringify(item.detail)}</Text>
+                            <Text style={styles.healthDetail}>{formatHealthDetail(item.detail)}</Text>
                           </View>
                           <Text style={[styles.healthStatus, item.status === 'AVAILABLE' ? styles.healthGood : styles.healthNeutral]}>{item.status}</Text>
                         </View>
