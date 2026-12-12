@@ -48,6 +48,7 @@ jobs:
               if path[:-3] not in excluded
           ]
           modules.extend([
+              "tests.test_maintenance_repair_engine",
               "tests.test_lords_mobile_shield",
               "tests.test_lords_mobile_renewal",
               "tests.test_app_connector_framework",
