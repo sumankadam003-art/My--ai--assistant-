@@ -647,6 +647,17 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             revoked = maintenance_sessions.revoke(self.access_token())
             self.send_json(200 if revoked else 401, {"success": bool(revoked)})
             return
+        if self.path == "/maintenance/diagnostics/run":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                from maintenance_diagnostics import run_diagnostics
+                self.send_json(200, run_diagnostics())
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Diagnostics could not be completed safely"})
+            return
         if self.path == "/maintenance/health/inference":
             owner = maintenance_sessions.verify(self.access_token())
             if not owner:
