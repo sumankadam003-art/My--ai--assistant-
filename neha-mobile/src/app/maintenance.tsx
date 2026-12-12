@@ -86,6 +86,10 @@ export default function MaintenanceScreen() {
     setSessionToken(null);
     setActiveSection(null);
     setAnswer('');
+    setRepairApprovalToken('');
+    setSelectedProposal(null);
+    setRepairConfirmation('');
+    setRepairProposals([]);
     void refreshChallenge().then(() => setError('Workshop access expired after 10 minutes without activity.'));
   }, [refreshChallenge]);
 
@@ -267,6 +271,10 @@ export default function MaintenanceScreen() {
   }
 
   function leaveWorkshop() {
+    setRepairApprovalToken('');
+    setSelectedProposal(null);
+    setRepairConfirmation('');
+    setRepairProposals([]);
     setSessionToken(null);
     router.back();
   }
