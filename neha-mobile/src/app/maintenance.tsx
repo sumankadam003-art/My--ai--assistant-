@@ -7,7 +7,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, testMaintenanceProvider, touchMaintenanceSession, verifyMaintenanceChallenge,
-  type MaintenanceHealthItem, type MaintenanceHealthReport, type MaintenanceInferenceResult,
+  runMaintenanceDiagnostics,
+  type MaintenanceDiagnosticReport, type MaintenanceHealthItem, type MaintenanceHealthReport, type MaintenanceInferenceResult,
 } from '../maintenanceAuth';
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -49,6 +50,9 @@ export default function MaintenanceScreen() {
   const [healthError, setHealthError] = useState('');
   const [inferenceResults, setInferenceResults] = useState<Record<string, MaintenanceInferenceResult>>({});
   const [inferenceLoading, setInferenceLoading] = useState<string | null>(null);
+  const [diagnosticReport, setDiagnosticReport] = useState<MaintenanceDiagnosticReport | null>(null);
+  const [diagnosticLoading, setDiagnosticLoading] = useState(false);
+  const [diagnosticError, setDiagnosticError] = useState('');
   const lastActivity = useRef(0);
   const lastServerTouch = useRef(0);
   const expiring = useRef(false);
@@ -156,18 +160,36 @@ export default function MaintenanceScreen() {
     }
   }
 
+  async function runDiagnostics() {
+    if (!sessionToken || diagnosticLoading) return;
+    noteActivity();
+    setDiagnosticLoading(true);
+    setDiagnosticError('');
+    try {
+      setDiagnosticReport(await runMaintenanceDiagnostics(sessionToken));
+    } catch (requestError) {
+      setDiagnosticError(requestError instanceof Error ? requestError.message : 'Diagnostics unavailable.');
+    } finally {
+      setDiagnosticLoading(false);
+    }
+  }
+
   async function openSection(sectionId: string) {
     noteActivity();
     setActiveSection(sectionId);
-    if (sectionId !== 'health' || !sessionToken) return;
-    setHealthLoading(true);
-    setHealthError('');
-    try {
-      setHealthReport(await getMaintenanceHealth(sessionToken));
-    } catch (requestError) {
-      setHealthError(requestError instanceof Error ? requestError.message : 'Health report unavailable.');
-    } finally {
-      setHealthLoading(false);
+    if (!sessionToken) return;
+    if (sectionId === 'health') {
+      setHealthLoading(true);
+      setHealthError('');
+      try {
+        setHealthReport(await getMaintenanceHealth(sessionToken));
+      } catch (requestError) {
+        setHealthError(requestError instanceof Error ? requestError.message : 'Health report unavailable.');
+      } finally {
+        setHealthLoading(false);
+      }
+    } else if (sectionId === 'diagnostics') {
+      await runDiagnostics();
     }
   }
 
@@ -304,9 +326,39 @@ export default function MaintenanceScreen() {
                     </>
                   ) : null}
                 </>
+              ) : selectedSection.id === 'diagnostics' ? (
+                <>
+                  <Text style={styles.readOnlyLabel}>READ-ONLY DIAGNOSTICS · NO REPAIRS OR RESTARTS</Text>
+                  <Text style={styles.healthDetail}>Checks component files and service reachability. It does not run model inference, read chat history, or access personal memories.</Text>
+                  <TouchableOpacity onPress={() => { void runDiagnostics(); }} disabled={diagnosticLoading} style={styles.refreshButton}>
+                    <Text style={styles.secondaryText}>{diagnosticLoading ? 'RUNNING DIAGNOSTICS…' : 'RUN DIAGNOSTICS AGAIN'}</Text>
+                  </TouchableOpacity>
+                  {diagnosticLoading ? <ActivityIndicator color="#8DDCFF" style={{ marginVertical: 16 }} /> : null}
+                  {!!diagnosticError && <Text style={styles.error}>{diagnosticError}</Text>}
+                  {diagnosticReport ? (
+                    <>
+                      <Text style={styles.reportTimestamp}>Completed {new Date(diagnosticReport.completed_at * 1000).toLocaleString()} · {diagnosticReport.duration_ms} ms</Text>
+                      <Text style={styles.healthGroupTitle}>OVERALL: {diagnosticReport.overall_status.replace(/_/g, ' ')}</Text>
+                      {diagnosticReport.findings.map(item => (
+                        <View key={item.id} style={styles.diagnosticCard}>
+                          <View style={styles.healthRow}>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.healthName}>{item.category.toUpperCase()} · {item.id.split('.').pop()?.replace(/_/g, ' ')}</Text>
+                            </View>
+                            <Text style={[styles.healthStatus, item.status === 'AVAILABLE' || item.status === 'ONLINE' ? styles.healthGood : item.status === 'MISSING' || item.status === 'OFFLINE' || item.status === 'AUTH_ERROR' || item.status === 'TIMEOUT' || item.status === 'CHECK_ERROR' ? styles.healthBad : styles.healthNeutral]}>{item.status}</Text>
+                          </View>
+                          <Text style={styles.healthDetail}>Evidence: {item.evidence}</Text>
+                          <Text style={styles.healthDetail}>Possible cause: {item.probable_cause}</Text>
+                          <Text style={styles.healthDetail}>Next step: {item.next_step}</Text>
+                        </View>
+                      ))}
+                      <Text style={styles.healthDetail}>Mobile app status is UNVERIFIED until a separate mobile-side diagnostic handshake is implemented.</Text>
+                    </>
+                  ) : null}
+                </>
               ) : (
                 <Text style={styles.comingSoon}>
-                  This section is part of the workshop foundation. Its diagnostic and maintenance functions will be added in the next development phases. No system changes can be made from this screen yet.
+                  This section is part of the workshop foundation. Its maintenance functions will be added in later development phases. No system changes can be made from this screen yet.
                 </Text>
               )}
               <TouchableOpacity onPress={() => { noteActivity(); setActiveSection(null); }} style={styles.primaryButton}>
@@ -397,5 +449,6 @@ const styles = StyleSheet.create({
   healthBad: { color: '#FF9999' },
   healthNeutral: { color: '#A9B7C4' },
   inferenceTestBox: { backgroundColor: '#0D1722', borderWidth: 1, borderColor: '#263D50', borderRadius: 10, padding: 11, marginBottom: 8 },
+  diagnosticCard: { backgroundColor: '#0D1722', borderWidth: 1, borderColor: '#263D50', borderRadius: 10, padding: 10, marginTop: 8 },
   inferenceButton: { alignSelf: 'flex-start', borderWidth: 1, borderColor: '#38546A', borderRadius: 9, paddingHorizontal: 12, paddingVertical: 10 },
 });
