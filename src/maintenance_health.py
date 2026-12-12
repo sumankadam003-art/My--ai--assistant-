@@ -29,7 +29,7 @@ def _read_provider_keys():
     """Read only provider key presence; never return or log secret values."""
     try:
         lines = KEY_FILE.read_text(encoding="utf-8").splitlines()
-    except OSError:
+    except (OSError, UnicodeError):
         return {}
     values = {}
     for line in lines:
@@ -59,6 +59,8 @@ def _provider_check(name, key, url, headers):
         return _result("TIMEOUT", "Provider health check timed out.")
     except httpx.HTTPError:
         return _result("OFFLINE", "Provider could not be reached.")
+    except Exception:
+        return _result("UNAVAILABLE", "Provider health check could not be completed safely.")
 
 
 def check_gemini():
@@ -98,6 +100,8 @@ def check_cloud_memory():
         return _result("TIMEOUT", "Cloud memory health check timed out.")
     except httpx.HTTPError:
         return _result("OFFLINE", "Cloud memory service could not be reached.")
+    except Exception:
+        return _result("UNAVAILABLE", "Cloud memory health check could not be completed safely.")
 
 
 def check_local_ai():
@@ -155,6 +159,8 @@ def _read_cpu():
 def _read_storage():
     try:
         usage = shutil.disk_usage(str(Path.home()))
+        if usage.total <= 0:
+            raise OSError("Storage capacity is unavailable.")
         return _result("AVAILABLE", {
             "total_bytes": usage.total, "used_bytes": usage.used,
             "free_bytes": usage.free, "used_percent": round(usage.used * 100 / usage.total, 1),
