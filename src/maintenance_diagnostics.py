@@ -4,12 +4,12 @@ This module inspects existing component readiness. It never repairs, restarts,
 writes files, changes configuration, invokes chat history, or runs model inference.
 """
 import importlib.util
-import platform
-import time
 import os
+import platform
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 try:
@@ -19,11 +19,25 @@ except ImportError:
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-TEST_TIMEOUT_SECONDS = 20
-CURATED_TEST_COMMAND = (
-    sys.executable, "-B", "-m", "unittest", "discover",
-    "-s", "tests", "-p", "test_maintenance_repair_planner.py",
+TEST_TIMEOUT_SECONDS = 30
+MAX_SOURCE_BYTES = 1_000_000
+CURATED_TEST_MODULES = (
+    "tests.test_maintenance_repair_planner",
+    "tests.test_maintenance_diagnostics",
+    "tests.test_maintenance_approval",
+    "tests.test_maintenance_repair_engine",
+    "tests.test_maintenance_repair_executor",
+    "tests.test_maintenance_history",
 )
+CURATED_TEST_COMMAND = (
+    sys.executable, "-B", "-m", "unittest", *CURATED_TEST_MODULES,
+)
+SOURCE_VALIDATION_PATHS = {
+    **CORE_COMPONENTS,
+    "maintenance_api": "src/app_api.py",
+    "maintenance_diagnostics": "src/maintenance_diagnostics.py",
+    "maintenance_health": "src/maintenance_health.py",
+}
 
 # Presence checks are deliberately limited to known, non-secret source files.
 CORE_COMPONENTS = {
@@ -110,6 +124,60 @@ def _service_finding(check_id, category, result):
 
 
 
+
+def _source_validation_findings():
+    """Compile a fixed allowlist of Python source files without writing bytecode."""
+    findings = []
+    for component, relative_path in SOURCE_VALIDATION_PATHS.items():
+        path = (PROJECT_ROOT / relative_path).resolve()
+        try:
+            path.relative_to(PROJECT_ROOT.resolve())
+        except ValueError:
+            findings.append(_finding(
+                "source." + component, "Source Validation", "SOURCE_PATH_REJECTED",
+                "The configured source path resolves outside the project directory.",
+                "A diagnostic path is misconfigured.",
+                "Review the fixed source allowlist before running diagnostics again.",
+            ))
+            continue
+        try:
+            if not path.is_file():
+                continue  # The component-presence check reports missing files.
+            size = path.stat().st_size
+            if size > MAX_SOURCE_BYTES:
+                findings.append(_finding(
+                    "source." + component, "Source Validation", "SOURCE_TOO_LARGE",
+                    "The source file exceeds the one-megabyte validation limit.",
+                    "The file is outside the diagnostic parser's safe size bound.",
+                    "Review this file manually; diagnostics did not load it into memory.",
+                ))
+                continue
+            source = path.read_bytes()
+            compile(source, str(path), "exec", dont_inherit=True)
+            findings.append(_finding(
+                "source." + component, "Source Validation", "SOURCE_VALID",
+                "Python syntax compilation succeeded; no bytecode was written.",
+                "No syntax error was detected.",
+                "No action required.",
+            ))
+        except SyntaxError as error:
+            line = error.lineno if isinstance(error.lineno, int) else "unknown"
+            findings.append(_finding(
+                "source." + component, "Source Validation", "SOURCE_SYNTAX_ERROR",
+                f"Python syntax validation failed near line {line}; source text was withheld.",
+                "The file contains a Python syntax error.",
+                "Review the indicated line locally before proposing a change.",
+            ))
+        except (OSError, UnicodeError, ValueError):
+            findings.append(_finding(
+                "source." + component, "Source Validation", "SOURCE_UNREADABLE",
+                "The source file could not be read or compiled safely.",
+                "File access or source encoding prevented validation.",
+                "Check the file locally; diagnostics did not modify it.",
+            ))
+    return findings
+
+
 def _automated_test_finding():
     """Run one reviewed, bounded unittest file without exposing test output."""
     env = {
@@ -141,9 +209,9 @@ def _automated_test_finding():
     except subprocess.TimeoutExpired:
         return _finding(
             "tests.repair_planner", "Automated Tests", "TEST_TIMEOUT",
-            "The curated repair-planner tests exceeded the 20-second limit; output was withheld.",
+            "The curated maintenance regression tests exceeded the 30-second limit; output was withheld.",
             "The test process may be stalled or the device may be under heavy load.",
-            "Run the same test file manually during maintenance; diagnostics did not terminate other processes.",
+            "Run the curated maintenance tests manually during maintenance; diagnostics did not modify project files.",
         )
     except Exception:
         return _finding(
@@ -159,14 +227,14 @@ def _automated_test_finding():
     if result.returncode == 0 and count is not None:
         return _finding(
             "tests.repair_planner", "Automated Tests", "TESTS_PASSED",
-            f"The curated repair-planner test file passed ({count} tests).",
+            f"The curated maintenance regression suite passed ({count} tests).",
             "No failure was detected by this limited test suite.",
             "No action required.",
         )
     if count is None:
         evidence = "The curated test command did not produce a recognizable unittest summary; detailed output was withheld."
     else:
-        evidence = f"The curated repair-planner test file failed ({count} tests run); detailed output was withheld."
+        evidence = f"The curated maintenance regression suite failed ({count} tests run); detailed output was withheld."
     return _finding(
         "tests.repair_planner", "Automated Tests", "TESTS_FAILED",
         evidence,
@@ -179,6 +247,7 @@ def run_diagnostics():
     """Run bounded, read-only checks and return a sanitized report."""
     started = time.time()
     findings = _runtime_findings() + _component_findings()
+    findings.extend(_source_validation_findings())
     findings.append(_automated_test_finding())
 
     # Reuse the existing bounded GET-only checks. No chat history or memories
@@ -213,7 +282,7 @@ def run_diagnostics():
     counts = {}
     for item in findings:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
-    failed = sum(counts.get(status, 0) for status in ("MISSING", "AUTH_ERROR", "OFFLINE", "TIMEOUT", "UNAVAILABLE", "CHECK_ERROR", "TEST_TIMEOUT", "TESTS_FAILED", "TEST_ERROR"))
+    failed = sum(counts.get(status, 0) for status in ("MISSING", "AUTH_ERROR", "OFFLINE", "TIMEOUT", "UNAVAILABLE", "CHECK_ERROR", "TEST_TIMEOUT", "TESTS_FAILED", "TEST_ERROR", "SOURCE_SYNTAX_ERROR", "SOURCE_TOO_LARGE", "SOURCE_UNREADABLE", "SOURCE_PATH_REJECTED"))
     overall = "ISSUES_FOUND" if failed else ("REVIEW_REQUIRED" if counts.get("UNVERIFIED", 0) or counts.get("NOT_CONFIGURED", 0) or counts.get("TEST_RUNNER_UNAVAILABLE", 0) else "NO_ISSUES_DETECTED")
     return {
         "success": True,
