@@ -33,7 +33,15 @@ class MaintenanceApprovalService:
     def review_payload(proposal: Mapping):
         """Return the complete information the UI must show before consent."""
         if not isinstance(proposal, Mapping):
-            raise MaintenanceApprovalError("A maintenance proposal is required.")
+            serializer = getattr(proposal, "to_dict", None)
+            if not callable(serializer):
+                raise MaintenanceApprovalError("A maintenance proposal is required.")
+            try:
+                proposal = serializer()
+            except Exception as exc:
+                raise MaintenanceApprovalError("The maintenance proposal could not be serialized safely.") from exc
+            if not isinstance(proposal, Mapping):
+                raise MaintenanceApprovalError("The serialized maintenance proposal is invalid.")
         required = ("proposal_id", "proposal_digest", "title", "why", "how",
                     "affected_files", "risk_level", "critical_outcomes",
                     "verification_steps", "recovery_plan")
