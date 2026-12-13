@@ -848,7 +848,12 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                         "platform": platform_name,
                         "app_version": app_version,
                     }
-                self.send_json(200, run_diagnostics(mobile_client=mobile_client))
+                report = (
+                    run_diagnostics(mobile_client=mobile_client)
+                    if mobile_client is not None
+                    else run_diagnostics()
+                )
+                self.send_json(200, report)
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
                 self.send_json(400, {"success": False, "error": "Invalid diagnostics request"})
             except Exception:
