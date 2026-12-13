@@ -81,6 +81,27 @@ class AutomatedDiagnosticTests(unittest.TestCase):
         self.assertEqual(finding["status"], "TESTS_FAILED")
         self.assertNotIn("secret-like", finding["evidence"])
 
+    def test_mobile_handshake_reports_connectivity_without_claiming_accessibility(self):
+        client = {"platform": "android", "app_version": "1.0.0"}
+        with (
+            patch.object(diagnostics, "_runtime_findings", return_value=[]),
+            patch.object(diagnostics, "_component_findings", return_value=[]),
+            patch.object(diagnostics, "_source_validation_findings", return_value=[]),
+            patch.object(diagnostics, "_automated_test_finding", return_value=diagnostics._finding(
+                "tests.curated", "Automated Tests", "TESTS_PASSED", "Passed.", "None.", "No action required."
+            )),
+            patch.object(diagnostics.maintenance_health, "check_local_ai", return_value={"status": "NOT_CONFIGURED", "detail": "Not configured."}),
+            patch.object(diagnostics.maintenance_health, "check_gemini", return_value={"status": "NOT_CONFIGURED", "detail": "Not configured."}),
+            patch.object(diagnostics.maintenance_health, "check_groq", return_value={"status": "NOT_CONFIGURED", "detail": "Not configured."}),
+            patch.object(diagnostics.maintenance_health, "check_cloud_memory", return_value={"status": "NOT_CONFIGURED", "detail": "Not configured."}),
+        ):
+            report = diagnostics.run_diagnostics(mobile_client=client)
+        mobile = {item["id"]: item for item in report["findings"] if item["id"].startswith("mobile.")}
+        self.assertEqual(mobile["mobile.client"]["status"], "CLIENT_CONNECTED")
+        self.assertEqual(mobile["mobile.client"]["severity"], "info")
+        self.assertEqual(mobile["mobile.accessibility"]["status"], "UNVERIFIED")
+        self.assertIn("android", mobile["mobile.client"]["evidence"])
+
 
 if __name__ == "__main__":
     unittest.main()
