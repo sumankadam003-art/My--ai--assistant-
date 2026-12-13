@@ -74,7 +74,7 @@ class RepairPlanner:
             category = finding.get("category")
             if not all(isinstance(value, str) and value.strip() for value in (finding_id, status, category)):
                 raise RepairPlanningError("Diagnostic finding is missing its identity or status.")
-            if status in {"AVAILABLE", "ONLINE"}:
+            if status in {"AVAILABLE", "ONLINE", "TESTS_PASSED"}:
                 continue
             action, instruction = _STATUS_ACTIONS.get(
                 status,
