@@ -30,6 +30,7 @@ try:
     from .maintenance.approval import MaintenanceApprovalService, MaintenanceApprovalError
     from .maintenance.repair_executor import RepairExecutor, RepairExecutionError
     from .maintenance.history import MaintenanceHistoryStore
+    from .maintenance.repair_planner import RepairPlanner, RepairPlanningError
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
     from .control_plane.execution_journal import PersistentExecutionJournal
@@ -57,6 +58,7 @@ except ImportError:
     from maintenance.approval import MaintenanceApprovalService, MaintenanceApprovalError
     from maintenance.repair_executor import RepairExecutor, RepairExecutionError
     from maintenance.history import MaintenanceHistoryStore
+    from maintenance.repair_planner import RepairPlanner, RepairPlanningError
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
     from control_plane.execution_journal import PersistentExecutionJournal
@@ -70,6 +72,7 @@ gateway = NehaGateway()
 owner_auth = LocalOwnerAuth(session_ttl_seconds=3600)
 maintenance_sessions = MaintenanceSessionStore(idle_timeout_seconds=600)
 _maintenance_repair_engine = RepairEngine()
+_maintenance_repair_planner = RepairPlanner()
 _maintenance_repair_executor = RepairExecutor()
 _maintenance_approval_service = MaintenanceApprovalService(ApprovalStore(ttl_seconds=120))
 _maintenance_history = MaintenanceHistoryStore()
@@ -820,6 +823,27 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 self.send_json(200, run_diagnostics())
             except Exception:
                 self.send_json(503, {"success": False, "error": "Diagnostics could not be completed safely"})
+            return
+        if self.path == "/maintenance/repair/plan":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                report = run_diagnostics()
+                plan = _maintenance_repair_planner.plan(report)
+                self.send_json(200, {
+                    **plan,
+                    "diagnostics": {
+                        "overall_status": report.get("overall_status"),
+                        "summary": report.get("summary", {}),
+                        "completed_at": report.get("completed_at"),
+                    },
+                })
+            except (RepairPlanningError, ValueError, TypeError):
+                self.send_json(400, {"success": False, "error": "Diagnostic findings could not be converted into a safe repair plan"})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Repair planning failed safely"})
             return
         if self.path == "/maintenance/health/inference":
             owner = maintenance_sessions.verify(self.access_token())
