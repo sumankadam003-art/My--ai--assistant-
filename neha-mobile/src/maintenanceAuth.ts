@@ -216,3 +216,30 @@ export async function getMaintenanceHistory(accessToken: string): Promise<Mainte
   const data = await maintenanceRequest(accessToken, '/maintenance/history');
   return Array.isArray(data.events) ? data.events as MaintenanceHistoryEvent[] : [];
 }
+
+export type MaintenanceRepairPlanItem = {
+  finding_id: string;
+  category: string;
+  status: string;
+  action: string;
+  instruction: string;
+  repair_proposal_created: false;
+  reason: string;
+};
+export type MaintenanceRepairPlan = {
+  success: true;
+  planner: 'deterministic';
+  read_only: true;
+  patches_generated: false;
+  automatic_execution: false;
+  items: MaintenanceRepairPlanItem[];
+  summary: { findings_reviewed: number; action_items: number; repairable: number; manual_intervention: number };
+  diagnostics: { overall_status?: string; summary?: Record<string, number>; completed_at?: number };
+};
+export async function generateMaintenanceRepairPlan(accessToken: string): Promise<MaintenanceRepairPlan> {
+  const data = await maintenanceRequest(accessToken, '/maintenance/repair/plan', 'POST', {});
+  if (data.read_only !== true || data.patches_generated !== false || data.automatic_execution !== false) {
+    throw new Error('Repair planner returned an unsafe or unsupported response.');
+  }
+  return data as MaintenanceRepairPlan;
+}
