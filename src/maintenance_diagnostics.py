@@ -168,7 +168,7 @@ def _source_validation_findings():
                 "The file contains a Python syntax error.",
                 "Review the indicated line locally before proposing a change.",
             ))
-        except (OSError, UnicodeError, ValueError):
+        except (OSError, UnicodeError, ValueError, TypeError):
             findings.append(_finding(
                 "source." + component, "Source Validation", "SOURCE_UNREADABLE",
                 "The source file could not be read or compiled safely.",
