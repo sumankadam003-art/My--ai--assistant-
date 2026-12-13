@@ -25,6 +25,13 @@ class RepairPlannerTests(unittest.TestCase):
         self.assertEqual(result["summary"]["repairable"], 0)
         self.assertTrue(result["read_only"])
 
+    def test_passing_curated_tests_are_not_repair_items(self):
+        result = self.planner.plan(report([
+            {"id": "tests.repair_planner", "category": "Automated Tests", "status": "TESTS_PASSED"},
+        ]))
+        self.assertEqual(result["items"], [])
+        self.assertEqual(result["summary"]["repairable"], 0)
+
     def test_known_status_gets_bounded_manual_instruction(self):
         result = self.planner.plan(report([
             {"id": "service.groq", "category": "Providers", "status": "AUTH_ERROR"},
