@@ -53,10 +53,23 @@ SOURCE_VALIDATION_PATHS = {
 
 
 def _finding(check_id, category, status, evidence, probable_cause, next_step):
+    severity = {
+        "SOURCE_SYNTAX_ERROR": "high", "SOURCE_TOO_LARGE": "medium",
+        "SOURCE_UNREADABLE": "medium", "SOURCE_PATH_REJECTED": "high",
+        "TESTS_FAILED": "high", "TEST_ERROR": "high",
+        "MISSING": "high", "AUTH_ERROR": "high", "CHECK_ERROR": "medium",
+        "OFFLINE": "medium", "TIMEOUT": "medium", "TEST_TIMEOUT": "medium",
+        "UNAVAILABLE": "medium", "RATE_LIMITED": "low",
+        "UNVERIFIED": "info", "NOT_CONFIGURED": "info",
+        "TEST_RUNNER_UNAVAILABLE": "medium", "SOURCE_VALID": "info",
+        "TESTS_PASSED": "info", "AVAILABLE": "info", "ONLINE": "info",
+        "CLIENT_CONNECTED": "info",
+    }.get(status, "low")
     return {
         "id": check_id,
         "category": category,
         "status": status,
+        "severity": severity,
         "evidence": evidence,
         "probable_cause": probable_cause,
         "next_step": next_step,
@@ -243,7 +256,7 @@ def _automated_test_finding():
     )
 
 
-def run_diagnostics():
+def run_diagnostics(mobile_client=None):
     """Run bounded, read-only checks and return a sanitized report."""
     started = time.time()
     findings = _runtime_findings() + _component_findings()
@@ -268,15 +281,34 @@ def run_diagnostics():
                 "Review the adapter implementation and test it before proposing a change.",
             ))
 
-    # The server cannot independently inspect the Expo screen or Android
-    # accessibility service. Do not infer mobile health from this API call.
+    # This handshake proves only that the authenticated app sent a bounded
+    # diagnostic ping. It does not prove UI rendering or accessibility health.
+    if isinstance(mobile_client, dict):
+        findings.append(_finding(
+            "mobile.client",
+            "Mobile App",
+            "CLIENT_CONNECTED",
+            "Authenticated mobile diagnostic ping received (platform: "
+            + mobile_client["platform"] + ", app version: " + mobile_client["app_version"] + ").",
+            "No issue indicated for app-to-backend connectivity.",
+            "No action required for this connectivity check.",
+        ))
+    else:
+        findings.append(_finding(
+            "mobile.client",
+            "Mobile App",
+            "UNVERIFIED",
+            "No authenticated mobile diagnostic handshake was supplied.",
+            "The backend has no evidence that the app initiated this diagnostic request.",
+            "Run diagnostics from the Android app to verify app-to-backend connectivity.",
+        ))
     findings.append(_finding(
-        "mobile.app",
-        "Mobile App",
+        "mobile.accessibility",
+        "Android Accessibility",
         "UNVERIFIED",
-        "The backend cannot independently inspect the current Expo UI or Android device services.",
-        "No mobile-side diagnostic handshake is implemented yet.",
-        "A later mobile diagnostic adapter can report app and accessibility status with explicit user permission.",
+        "The backend cannot inspect Android accessibility permissions or service state.",
+        "No on-device accessibility permission check is included in this handshake.",
+        "Verify accessibility status on-device; no permission state was read or changed.",
     ))
 
     counts = {}
