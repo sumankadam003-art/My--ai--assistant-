@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import {
   ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, TextInput,
   TouchableOpacity, View,
@@ -179,7 +181,13 @@ export default function MaintenanceScreen() {
     setDiagnosticLoading(true);
     setDiagnosticError('');
     try {
-      setDiagnosticReport(await runMaintenanceDiagnostics(sessionToken));
+      const platform = Platform.OS === 'android' || Platform.OS === 'ios' ? Platform.OS : 'web';
+      setDiagnosticReport(await runMaintenanceDiagnostics(sessionToken, {
+        platform,
+        app_version: Constants.expoConfig?.version || 'unknown',
+        client_state: 'foreground',
+        protocol_version: 1,
+      }));
     } catch (requestError) {
       setDiagnosticError(requestError instanceof Error ? requestError.message : 'Diagnostics unavailable.');
     } finally {
@@ -444,14 +452,15 @@ export default function MaintenanceScreen() {
                             <View style={{ flex: 1 }}>
                               <Text style={styles.healthName}>{item.category.toUpperCase()} · {item.id.split('.').pop()?.replace(/_/g, ' ')}</Text>
                             </View>
-                            <Text style={[styles.healthStatus, item.status === 'AVAILABLE' || item.status === 'ONLINE' ? styles.healthGood : item.status === 'MISSING' || item.status === 'OFFLINE' || item.status === 'AUTH_ERROR' || item.status === 'TIMEOUT' || item.status === 'CHECK_ERROR' ? styles.healthBad : styles.healthNeutral]}>{item.status}</Text>
+                            <Text style={[styles.healthStatus, item.severity === 'critical' || item.severity === 'high' ? styles.healthBad : item.severity === 'info' ? styles.healthGood : styles.healthNeutral]}>{item.status}</Text>
                           </View>
+                          <Text style={styles.healthDetail}>Severity: {item.severity.toUpperCase()}</Text>
                           <Text style={styles.healthDetail}>Evidence: {item.evidence}</Text>
                           <Text style={styles.healthDetail}>Possible cause: {item.probable_cause}</Text>
                           <Text style={styles.healthDetail}>Next step: {item.next_step}</Text>
                         </View>
                       ))}
-                      <Text style={styles.healthDetail}>Mobile app status is UNVERIFIED until a separate mobile-side diagnostic handshake is implemented.</Text>
+                      <Text style={styles.healthDetail}>CLIENT_CONNECTED confirms only that this app reached the authenticated backend. Android accessibility state and actual screen rendering remain unverified.</Text>
                     </>
                   ) : null}
                 </>
