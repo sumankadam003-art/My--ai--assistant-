@@ -13,7 +13,7 @@ class AutomatedDiagnosticTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "sample.py"
-            source.write_text("VALUE = 1\\n", encoding="utf-8")
+            source.write_text("VALUE = 1\n", encoding="utf-8")
             with patch.object(diagnostics, "PROJECT_ROOT", root), patch.dict(
                 diagnostics.SOURCE_VALIDATION_PATHS, {"sample": "sample.py"}, clear=True
             ):
@@ -27,7 +27,7 @@ class AutomatedDiagnosticTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "broken.py").write_text("def broken(:\\n", encoding="utf-8")
+            (root / "broken.py").write_text("def broken(:\n", encoding="utf-8")
             with patch.object(diagnostics, "PROJECT_ROOT", root), patch.dict(
                 diagnostics.SOURCE_VALIDATION_PATHS, {"broken": "broken.py"}, clear=True
             ):
