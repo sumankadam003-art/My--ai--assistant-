@@ -144,6 +144,7 @@ export type MaintenanceDiagnosticFinding = {
   id: string;
   category: string;
   status: string;
+  severity: 'critical' | 'high' | 'medium' | 'low' | 'info';
   evidence: string;
   probable_cause: string;
   next_step: string;
@@ -162,11 +163,15 @@ export type MaintenanceDiagnosticReport = {
   findings: MaintenanceDiagnosticFinding[];
 };
 
-export async function runMaintenanceDiagnostics(accessToken: string): Promise<MaintenanceDiagnosticReport> {
+export async function runMaintenanceDiagnostics(
+  accessToken: string,
+  client: { platform: 'android' | 'ios' | 'web'; app_version: string; client_state: 'foreground'; protocol_version: 1 },
+): Promise<MaintenanceDiagnosticReport> {
   if (!API_URL || !accessToken) throw new Error('A valid maintenance session is required.');
   const response = await fetch(API_URL + '/maintenance/diagnostics/run', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + accessToken },
+    headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify(client),
   });
   const data = await response.json();
   if (response.status === 401) throw new Error('Workshop session expired. Unlock the workshop again.');
