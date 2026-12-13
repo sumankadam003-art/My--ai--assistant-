@@ -7,8 +7,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, testMaintenanceProvider, touchMaintenanceSession, verifyMaintenanceChallenge,
-  runMaintenanceDiagnostics, getMaintenanceRepairProposals, approveMaintenanceRepair, executeMaintenanceRepair, getMaintenanceHistory,
-  type MaintenanceRepairProposal, type MaintenanceHistoryEvent,
+  runMaintenanceDiagnostics, getMaintenanceRepairProposals, generateMaintenanceRepairPlan, approveMaintenanceRepair, executeMaintenanceRepair, getMaintenanceHistory,
+  type MaintenanceRepairProposal, type MaintenanceRepairPlan, type MaintenanceHistoryEvent,
   type MaintenanceDiagnosticReport, type MaintenanceHealthItem, type MaintenanceHealthReport, type MaintenanceInferenceResult,
 } from '../maintenanceAuth';
 
@@ -60,6 +60,7 @@ export default function MaintenanceScreen() {
   const [repairApprovalToken, setRepairApprovalToken] = useState('');
   const [repairBusy, setRepairBusy] = useState(false);
   const [repairMessage, setRepairMessage] = useState('');
+  const [repairPlan, setRepairPlan] = useState<MaintenanceRepairPlan | null>(null);
   const [maintenanceHistory, setMaintenanceHistory] = useState<MaintenanceHistoryEvent[]>([]);
   const lastActivity = useRef(0);
   const lastServerTouch = useRef(0);
@@ -196,6 +197,23 @@ export default function MaintenanceScreen() {
       setRepairProposals(await getMaintenanceRepairProposals(sessionToken));
     } catch (requestError) {
       setRepairMessage(requestError instanceof Error ? requestError.message : 'Repair proposals unavailable.');
+    } finally {
+      setRepairBusy(false);
+    }
+  }
+
+  async function generateRepairPlan() {
+    if (!sessionToken || repairBusy) return;
+    noteActivity();
+    setRepairBusy(true);
+    setRepairMessage('');
+    setSelectedProposal(null);
+    setRepairApprovalToken('');
+    try {
+      setRepairPlan(await generateMaintenanceRepairPlan(sessionToken));
+      setRepairMessage('Diagnostic repair plan generated. No files were changed and no patches were created.');
+    } catch (requestError) {
+      setRepairMessage(requestError instanceof Error ? requestError.message : 'Repair planning failed safely.');
     } finally {
       setRepairBusy(false);
     }
@@ -440,6 +458,26 @@ export default function MaintenanceScreen() {
               ) : selectedSection.id === 'repair' ? (
                 <>
                   <Text style={styles.readOnlyLabel}>REVIEW FIRST · NO CHANGE WITHOUT YOUR APPROVAL</Text>
+                  <Text style={styles.readOnlyLabel}>DETERMINISTIC PLANNING · NO AI REQUIRED</Text>
+                  <Text style={styles.healthDetail}>Generate a bounded plan from fresh diagnostics. This step does not generate code patches, run commands, or change files.</Text>
+                  <TouchableOpacity onPress={() => { void generateRepairPlan(); }} disabled={repairBusy} style={styles.refreshButton}>
+                    <Text style={styles.secondaryText}>{repairBusy ? 'PLANNING…' : 'GENERATE REPAIR PLAN'}</Text>
+                  </TouchableOpacity>
+                  {repairPlan ? (
+                    <View style={styles.diagnosticCard}>
+                      <Text style={styles.healthName}>PLAN SUMMARY</Text>
+                      <Text style={styles.healthDetail}>Findings reviewed: {repairPlan.summary.findings_reviewed} · Action items: {repairPlan.summary.action_items} · Manual intervention: {repairPlan.summary.manual_intervention}</Text>
+                      {repairPlan.items.length === 0 ? <Text style={styles.healthDetail}>No action items. Current diagnostics did not identify a problem requiring attention.</Text> : null}
+                      {repairPlan.items.map(item => (
+                        <View key={item.finding_id} style={styles.diagnosticCard}>
+                          <Text style={styles.healthName}>{item.category} · {item.status}</Text>
+                          <Text style={styles.healthDetail}>{item.instruction}</Text>
+                          <Text style={styles.healthDetail}>{item.reason}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                  <Text style={styles.readOnlyLabel}>PATCH PROPOSALS · REVIEW BEFORE EXECUTION</Text>
                   <Text style={styles.healthDetail}>Neha's repair proposals appear here after the backend prepares and fingerprints an exact patch. Each approval is single-use and expires after 120 seconds.</Text>
                   <TouchableOpacity onPress={() => { void refreshRepairProposals(); }} disabled={repairBusy} style={styles.refreshButton}>
                     <Text style={styles.secondaryText}>{repairBusy ? 'LOADING…' : 'REFRESH REPAIR PROPOSALS'}</Text>
