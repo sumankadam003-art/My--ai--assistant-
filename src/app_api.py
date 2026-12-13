@@ -820,7 +820,36 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
                 return
             try:
-                self.send_json(200, run_diagnostics())
+                payload = self.read_payload()
+                mobile_client = None
+                if payload:
+                    allowed = {"platform", "app_version", "client_state", "protocol_version"}
+                    if not isinstance(payload, dict) or set(payload) != allowed:
+                        self.send_json(400, {"success": False, "error": "Invalid mobile diagnostic payload"})
+                        return
+                    platform_name = payload.get("platform")
+                    app_version = payload.get("app_version")
+                    client_state = payload.get("client_state")
+                    protocol_version = payload.get("protocol_version")
+                    valid_version = (
+                        isinstance(app_version, str) and 1 <= len(app_version) <= 32
+                        and all(char.isalnum() or char in ".+-" for char in app_version)
+                    )
+                    if (
+                        platform_name not in ("android", "ios", "web")
+                        or not valid_version
+                        or client_state != "foreground"
+                        or type(protocol_version) is not int or protocol_version != 1
+                    ):
+                        self.send_json(400, {"success": False, "error": "Unsupported mobile diagnostic payload"})
+                        return
+                    mobile_client = {
+                        "platform": platform_name,
+                        "app_version": app_version,
+                    }
+                self.send_json(200, run_diagnostics(mobile_client=mobile_client))
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                self.send_json(400, {"success": False, "error": "Invalid diagnostics request"})
             except Exception:
                 self.send_json(503, {"success": False, "error": "Diagnostics could not be completed safely"})
             return
