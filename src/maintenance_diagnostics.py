@@ -214,7 +214,7 @@ def run_diagnostics():
     for item in findings:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
     failed = sum(counts.get(status, 0) for status in ("MISSING", "AUTH_ERROR", "OFFLINE", "TIMEOUT", "UNAVAILABLE", "CHECK_ERROR", "TEST_TIMEOUT", "TESTS_FAILED", "TEST_ERROR"))
-    overall = "ISSUES_FOUND" if failed else ("REVIEW_REQUIRED" if counts.get("UNVERIFIED", 0) or counts.get("NOT_CONFIGURED", 0) else "NO_ISSUES_DETECTED")
+    overall = "ISSUES_FOUND" if failed else ("REVIEW_REQUIRED" if counts.get("UNVERIFIED", 0) or counts.get("NOT_CONFIGURED", 0) or counts.get("TEST_RUNNER_UNAVAILABLE", 0) else "NO_ISSUES_DETECTED")
     return {
         "success": True,
         "read_only": True,
