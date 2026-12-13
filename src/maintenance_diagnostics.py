@@ -32,13 +32,6 @@ CURATED_TEST_MODULES = (
 CURATED_TEST_COMMAND = (
     sys.executable, "-B", "-m", "unittest", *CURATED_TEST_MODULES,
 )
-SOURCE_VALIDATION_PATHS = {
-    **CORE_COMPONENTS,
-    "maintenance_api": "src/app_api.py",
-    "maintenance_diagnostics": "src/maintenance_diagnostics.py",
-    "maintenance_health": "src/maintenance_health.py",
-}
-
 # Presence checks are deliberately limited to known, non-secret source files.
 CORE_COMPONENTS = {
     "chat_gateway": "src/neha_gateway.py",
@@ -49,6 +42,13 @@ CORE_COMPONENTS = {
     "voice": "src/voice.py",
     "screen_vision": "src/app_connectors/vision.py",
     "maintenance_auth": "src/maintenance_session.py",
+}
+
+SOURCE_VALIDATION_PATHS = {
+    **CORE_COMPONENTS,
+    "maintenance_api": "src/app_api.py",
+    "maintenance_diagnostics": "src/maintenance_diagnostics.py",
+    "maintenance_health": "src/maintenance_health.py",
 }
 
 
