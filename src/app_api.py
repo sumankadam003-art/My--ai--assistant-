@@ -820,7 +820,8 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
                 return
             try:
-                payload = self.read_payload()
+                content_length = int(self.headers.get("Content-Length", "0") or "0")
+                payload = self.read_payload() if content_length else {}
                 mobile_client = None
                 if payload:
                     allowed = {"platform", "app_version", "client_state", "protocol_version"}
