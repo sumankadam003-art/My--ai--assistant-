@@ -454,7 +454,7 @@ export default function MaintenanceScreen() {
                             </View>
                             <Text style={[styles.healthStatus, item.severity === 'critical' || item.severity === 'high' ? styles.healthBad : item.severity === 'info' ? styles.healthGood : styles.healthNeutral]}>{item.status}</Text>
                           </View>
-                          <Text style={styles.healthDetail}>Severity: {item.severity.toUpperCase()}</Text>
+                          <Text style={styles.healthDetail}>Severity: {String(item.severity ?? 'unknown').toUpperCase()}</Text>
                           <Text style={styles.healthDetail}>Evidence: {item.evidence}</Text>
                           <Text style={styles.healthDetail}>Possible cause: {item.probable_cause}</Text>
                           <Text style={styles.healthDetail}>Next step: {item.next_step}</Text>
