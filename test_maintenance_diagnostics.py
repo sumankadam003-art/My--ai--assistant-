@@ -20,7 +20,8 @@ class MaintenanceDiagnosticsTests(unittest.TestCase):
         self.assertFalse(report["inference_performed"])
         self.assertFalse(report["personal_data_accessed"])
         self.assertEqual(report["overall_status"], "ISSUES_FOUND")
-        self.assertTrue(any(item["id"] == "mobile.app" and item["status"] == "UNVERIFIED" for item in report["findings"]))
+        self.assertTrue(any(item["id"] == "mobile.client" and item["status"] == "UNVERIFIED" for item in report["findings"]))
+        self.assertTrue(any(item["id"] == "mobile.accessibility" and item["status"] == "UNVERIFIED" for item in report["findings"]))
         self.assertTrue(all({"id", "category", "status", "evidence", "probable_cause", "next_step"} <= set(item) for item in report["findings"]))
         inference.assert_not_called()
 
