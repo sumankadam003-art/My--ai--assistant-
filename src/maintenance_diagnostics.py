@@ -6,6 +6,10 @@ writes files, changes configuration, invokes chat history, or runs model inferen
 import importlib.util
 import platform
 import time
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 try:
@@ -15,6 +19,11 @@ except ImportError:
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+TEST_TIMEOUT_SECONDS = 20
+CURATED_TEST_COMMAND = (
+    sys.executable, "-B", "-m", "unittest", "discover",
+    "-s", "tests", "-p", "test_maintenance_repair_planner.py",
+)
 
 # Presence checks are deliberately limited to known, non-secret source files.
 CORE_COMPONENTS = {
@@ -100,10 +109,77 @@ def _service_finding(check_id, category, result):
     return _finding(check_id, category, status, evidence, cause, step)
 
 
+
+def _automated_test_finding():
+    """Run one reviewed, bounded unittest file without exposing test output."""
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "PYTHONPATH": str(PROJECT_ROOT / "src"),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONIOENCODING": "utf-8",
+    }
+    try:
+        result = subprocess.run(
+            CURATED_TEST_COMMAND,
+            cwd=str(PROJECT_ROOT),
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=TEST_TIMEOUT_SECONDS,
+            check=False,
+            close_fds=True,
+        )
+    except FileNotFoundError:
+        return _finding(
+            "tests.repair_planner", "Automated Tests", "TEST_RUNNER_UNAVAILABLE",
+            "The Python test runner could not be started; no installation was attempted.",
+            "The configured Python executable is unavailable.",
+            "Verify the backend Python environment before running this diagnostic again.",
+        )
+    except subprocess.TimeoutExpired:
+        return _finding(
+            "tests.repair_planner", "Automated Tests", "TEST_TIMEOUT",
+            "The curated repair-planner tests exceeded the 20-second limit; output was withheld.",
+            "The test process may be stalled or the device may be under heavy load.",
+            "Run the same test file manually during maintenance; diagnostics did not terminate other processes.",
+        )
+    except Exception:
+        return _finding(
+            "tests.repair_planner", "Automated Tests", "TEST_ERROR",
+            "The curated test command could not complete; internal details were withheld.",
+            "The diagnostic test adapter encountered an execution error.",
+            "Review the test adapter and run the curated test file manually.",
+        )
+
+    output = (result.stdout or "") + "\n" + (result.stderr or "")
+    match = re.search(r"Ran (\d+) tests?", output)
+    count = int(match.group(1)) if match else None
+    if result.returncode == 0 and count is not None:
+        return _finding(
+            "tests.repair_planner", "Automated Tests", "TESTS_PASSED",
+            f"The curated repair-planner test file passed ({count} tests).",
+            "No failure was detected by this limited test suite.",
+            "No action required.",
+        )
+    if count is None:
+        evidence = "The curated test command did not produce a recognizable unittest summary; detailed output was withheld."
+    else:
+        evidence = f"The curated repair-planner test file failed ({count} tests run); detailed output was withheld."
+    return _finding(
+        "tests.repair_planner", "Automated Tests", "TESTS_FAILED",
+        evidence,
+        "At least one assertion or test setup step failed in the curated suite.",
+        "Review the test failure locally before proposing or approving any repair.",
+    )
+
+
 def run_diagnostics():
     """Run bounded, read-only checks and return a sanitized report."""
     started = time.time()
     findings = _runtime_findings() + _component_findings()
+    findings.append(_automated_test_finding())
 
     # Reuse the existing bounded GET-only checks. No chat history or memories
     # are passed to any provider; no inference is run by this report.
@@ -137,7 +213,7 @@ def run_diagnostics():
     counts = {}
     for item in findings:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
-    failed = sum(counts.get(status, 0) for status in ("MISSING", "AUTH_ERROR", "OFFLINE", "TIMEOUT", "UNAVAILABLE", "CHECK_ERROR"))
+    failed = sum(counts.get(status, 0) for status in ("MISSING", "AUTH_ERROR", "OFFLINE", "TIMEOUT", "UNAVAILABLE", "CHECK_ERROR", "TEST_TIMEOUT", "TESTS_FAILED", "TEST_ERROR"))
     overall = "ISSUES_FOUND" if failed else ("REVIEW_REQUIRED" if counts.get("UNVERIFIED", 0) or counts.get("NOT_CONFIGURED", 0) else "NO_ISSUES_DETECTED")
     return {
         "success": True,
