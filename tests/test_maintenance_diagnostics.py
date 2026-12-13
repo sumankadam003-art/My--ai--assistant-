@@ -6,6 +6,40 @@ import maintenance_diagnostics as diagnostics
 
 
 class AutomatedDiagnosticTests(unittest.TestCase):
+    def test_source_validation_compiles_allowlisted_file_without_writing(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "sample.py"
+            source.write_text("VALUE = 1\\n", encoding="utf-8")
+            with patch.object(diagnostics, "PROJECT_ROOT", root), patch.dict(
+                diagnostics.SOURCE_VALIDATION_PATHS, {"sample": "sample.py"}, clear=True
+            ):
+                findings = diagnostics._source_validation_findings()
+            self.assertEqual(findings[0]["status"], "SOURCE_VALID")
+            self.assertFalse((root / "__pycache__").exists())
+
+    def test_source_validation_reports_syntax_error_without_source_text(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "broken.py").write_text("def broken(:\\n", encoding="utf-8")
+            with patch.object(diagnostics, "PROJECT_ROOT", root), patch.dict(
+                diagnostics.SOURCE_VALIDATION_PATHS, {"broken": "broken.py"}, clear=True
+            ):
+                findings = diagnostics._source_validation_findings()
+            self.assertEqual(findings[0]["status"], "SOURCE_SYNTAX_ERROR")
+            self.assertNotIn("def broken", findings[0]["evidence"])
+
+    def test_test_command_is_curated_and_time_bounded(self):
+        self.assertLessEqual(diagnostics.TEST_TIMEOUT_SECONDS, 30)
+        self.assertIn("tests.test_maintenance_repair_executor", diagnostics.CURATED_TEST_MODULES)
+        self.assertNotIn("pytest", diagnostics.CURATED_TEST_COMMAND)
+
     @patch("maintenance_diagnostics.subprocess.run")
     def test_curated_suite_pass_is_reported_without_raw_output(self, run):
         run.return_value = subprocess.CompletedProcess(
