@@ -12,7 +12,7 @@ class OpenRouterRepairServiceTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         (self.root / "src" / "maintenance").mkdir(parents=True)
-        (self.root / "src" / "maintenance" / "sample.py").write_text("VALUE = 1\\n", encoding="utf-8")
+        (self.root / "src" / "maintenance" / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
         self.calls = []
         self.output = {
             "issue_id": "test.sample",
@@ -21,7 +21,7 @@ class OpenRouterRepairServiceTests(unittest.TestCase):
             "how": "Change the value to 2.",
             "critical_outcomes": ["The expected value is restored."],
             "affected_files": ["src/maintenance/sample.py"],
-            "patch": "--- a/src/maintenance/sample.py\\n+++ b/src/maintenance/sample.py\\n@@ -1 +1 @@\\n-VALUE = 1\\n+VALUE = 2\\n",
+            "patch": "--- a/src/maintenance/sample.py\n+++ b/src/maintenance/sample.py\n@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 2\n",
             "verification_steps": ["Run the focused tests."],
             "recovery_plan": "Restore the verified backup if checks fail.",
         }
@@ -74,7 +74,7 @@ class OpenRouterRepairServiceTests(unittest.TestCase):
 
     def test_source_change_after_preview_invalidates_consent(self):
         preview = self.preview()
-        (self.root / "src" / "maintenance" / "sample.py").write_text("VALUE = 9\\n", encoding="utf-8")
+        (self.root / "src" / "maintenance" / "sample.py").write_text("VALUE = 9\n", encoding="utf-8")
         with self.assertRaises(OpenRouterRepairError):
             self.service.generate(
                 "owner-1", preview_id=preview["preview_id"],
@@ -90,10 +90,10 @@ class OpenRouterRepairServiceTests(unittest.TestCase):
         )
         self.assertEqual(proposal["issue_id"], "test.sample")
         self.assertEqual(list(self.calls[0]["files"]), ["src/maintenance/sample.py"])
-        self.assertEqual(self.calls[0]["files"]["src/maintenance/sample.py"]["content"], "VALUE = 1\\n")
+        self.assertEqual(self.calls[0]["files"]["src/maintenance/sample.py"]["content"], "VALUE = 1\n")
 
     def test_secret_like_source_is_rejected_before_preview(self):
-        (self.root / "src" / "maintenance" / "sample.py").write_text('API_KEY = "super-secret-value-12345"\\n', encoding="utf-8")
+        (self.root / "src" / "maintenance" / "sample.py").write_text('API_KEY = "super-secret-value-12345"\n', encoding="utf-8")
         with self.assertRaises(OpenRouterRepairError):
             self.preview()
         self.assertEqual(self.calls, [])
