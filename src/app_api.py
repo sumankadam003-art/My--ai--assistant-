@@ -769,20 +769,75 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     self.send_json(404, {"success": False, "error": "Proposal is missing, expired or belongs to another owner"})
                     return
                 def verify_repair(paths):
+                    """Run fixed, bounded project checks; never execute proposal-supplied commands."""
                     import subprocess
-                    python_paths = [str(_maintenance_repair_engine.project_root / item) for item in paths if item.endswith((".py", ".pyi"))]
-                    mobile_paths = [item for item in paths if item.endswith((".ts", ".tsx", ".js", ".jsx"))]
+                    import sys
+
+                    project_root = _maintenance_repair_engine.project_root
+                    python_paths = [
+                        project_root / item for item in paths
+                        if item.endswith((".py", ".pyi"))
+                    ]
+                    mobile_paths = [
+                        item for item in paths
+                        if item.endswith((".ts", ".tsx", ".js", ".jsx"))
+                    ]
+
                     for source_path in python_paths:
-                        with open(source_path, "rb") as source_file:
-                            compile(source_file.read(), source_path, "exec")
+                        try:
+                            source = source_path.read_bytes()
+                            compile(source, str(source_path), "exec")
+                        except (OSError, SyntaxError, UnicodeError) as exc:
+                            return {
+                                "success": False,
+                                "reason": "Python syntax validation failed: " + str(exc)[:1000],
+                            }
+
+                    if python_paths:
+                        # The complete repository suite is a fixed verification command.
+                        # A timeout or missing test runner fails closed and triggers rollback.
+                        try:
+                            result = subprocess.run(
+                                [sys.executable, "-m", "pytest", "-q"],
+                                cwd=str(project_root), capture_output=True,
+                                text=True, timeout=180, shell=False,
+                            )
+                        except (OSError, subprocess.TimeoutExpired) as exc:
+                            return {
+                                "success": False,
+                                "reason": "Python regression suite could not complete: " + str(exc)[:1000],
+                            }
+                        if result.returncode != 0:
+                            output = (result.stdout or "") + "\\n" + (result.stderr or "")
+                            return {
+                                "success": False,
+                                "reason": "Python regression suite failed: " + output[-3000:],
+                            }
+
                     if mobile_paths:
-                        tsc = _maintenance_repair_engine.project_root / "neha-mobile" / "node_modules" / ".bin" / "tsc"
+                        tsc = project_root / "neha-mobile" / "node_modules" / ".bin" / "tsc"
                         if not tsc.is_file():
                             return {"success": False, "reason": "Local TypeScript compiler is unavailable; rollback required."}
-                        result = subprocess.run([str(tsc), "--noEmit"], cwd=str(tsc.parents[2]), capture_output=True, text=True, timeout=120, shell=False)
+                        try:
+                            result = subprocess.run(
+                                [str(tsc), "--noEmit"],
+                                cwd=str(project_root / "neha-mobile"),
+                                capture_output=True, text=True, timeout=180, shell=False,
+                            )
+                        except (OSError, subprocess.TimeoutExpired) as exc:
+                            return {
+                                "success": False,
+                                "reason": "Mobile type-check could not complete: " + str(exc)[:1000],
+                            }
                         if result.returncode != 0:
                             return {"success": False, "reason": (result.stderr or result.stdout)[-3000:]}
-                    return {"success": True, "checked_python_files": len(python_paths), "checked_mobile_project": bool(mobile_paths)}
+
+                    return {
+                        "success": True,
+                        "checked_python_files": len(python_paths),
+                        "python_regression_suite": bool(python_paths),
+                        "checked_mobile_project": bool(mobile_paths),
+                    }
                 result = _maintenance_repair_executor.execute(
                     entry["proposal"], approval_service=_maintenance_approval_service,
                     approval_token=payload.get("approval_token"), owner_id=owner["id"],
