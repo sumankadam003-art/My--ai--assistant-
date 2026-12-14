@@ -31,6 +31,7 @@ try:
     from .maintenance.repair_executor import RepairExecutor, RepairExecutionError
     from .maintenance.history import MaintenanceHistoryStore
     from .maintenance.repair_planner import RepairPlanner, RepairPlanningError
+    from .maintenance.openrouter_repair import OpenRouterRepairService, OpenRouterRepairError
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
     from .control_plane.execution_journal import PersistentExecutionJournal
@@ -59,6 +60,7 @@ except ImportError:
     from maintenance.repair_executor import RepairExecutor, RepairExecutionError
     from maintenance.history import MaintenanceHistoryStore
     from maintenance.repair_planner import RepairPlanner, RepairPlanningError
+    from maintenance.openrouter_repair import OpenRouterRepairService, OpenRouterRepairError
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
     from control_plane.execution_journal import PersistentExecutionJournal
@@ -73,6 +75,7 @@ owner_auth = LocalOwnerAuth(session_ttl_seconds=3600)
 maintenance_sessions = MaintenanceSessionStore(idle_timeout_seconds=600)
 _maintenance_repair_engine = RepairEngine()
 _maintenance_repair_planner = RepairPlanner()
+_maintenance_openrouter_repair = OpenRouterRepairService(_maintenance_repair_engine.project_root)
 _maintenance_repair_executor = RepairExecutor()
 _maintenance_approval_service = MaintenanceApprovalService(ApprovalStore(ttl_seconds=120))
 _maintenance_history = MaintenanceHistoryStore()
@@ -725,6 +728,91 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"success": False, "error": str(exc)})
             except Exception:
                 self.send_json(503, {"success": False, "error": "Repair proposal could not be prepared safely"})
+            return
+        if self.path == "/maintenance/repair/ai/status":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            self.send_json(200, {
+                "success": True,
+                "provider": "openrouter",
+                "configured": _maintenance_openrouter_repair.configured(),
+                "model": _maintenance_openrouter_repair.model(),
+                "role": "repair_only",
+                "chat_providers_unchanged": True,
+            })
+            return
+        if self.path == "/maintenance/repair/ai/preview":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                payload = self.read_payload()
+                # Preview reads and fingerprints only the exact allowlisted files.
+                # It does not contact OpenRouter or transmit source.
+                preview = _maintenance_openrouter_repair.create_preview(
+                    owner["id"],
+                    issue_summary=payload.get("issue_summary"),
+                    selected_files=payload.get("selected_files"),
+                    diagnostic_facts=payload.get("diagnostic_facts", []),
+                )
+                self.send_json(200, preview)
+            except (OpenRouterRepairError, ValueError, TypeError) as exc:
+                self.send_json(400, {"success": False, "error": str(exc)})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Repair sharing preview could not be prepared safely"})
+            return
+        if self.path == "/maintenance/repair/ai/generate":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                payload = self.read_payload()
+                # The service rejects missing/false consent before making any network call.
+                generated = _maintenance_openrouter_repair.generate(
+                    owner["id"],
+                    preview_id=payload.get("preview_id"),
+                    sharing_digest=payload.get("sharing_digest"),
+                    share_with_provider=payload.get("share_with_provider"),
+                )
+                proposal = _maintenance_repair_engine.prepare_proposal(
+                    issue_id=generated.get("issue_id"),
+                    title=generated.get("title"),
+                    why=generated.get("why"),
+                    how=generated.get("how"),
+                    critical_outcomes=generated.get("critical_outcomes"),
+                    affected_files=generated.get("affected_files"),
+                    patch=generated.get("patch"),
+                    verification_steps=generated.get("verification_steps"),
+                    recovery_plan=generated.get("recovery_plan"),
+                )
+                with _maintenance_proposals_lock:
+                    if len(_maintenance_proposals) >= 30:
+                        _maintenance_proposals.pop(next(iter(_maintenance_proposals)), None)
+                    _maintenance_proposals[proposal.proposal_id] = {
+                        "owner_id": owner["id"], "created_at": time.time(), "proposal": proposal,
+                    }
+                review = _maintenance_approval_service.review_payload(proposal.to_dict())
+                _maintenance_history.append(owner["id"], {
+                    "proposal_id": proposal.proposal_id,
+                    "proposal_digest": proposal.proposal_digest,
+                    "risk_level": proposal.risk_level,
+                    "status": "AI_PROPOSAL_CREATED",
+                    "affected_files": list(proposal.affected_files),
+                    "detail": "OpenRouter repair proposal generated after explicit source-sharing consent.",
+                })
+                self.send_json(200, {
+                    "success": True, "provider": "openrouter",
+                    "proposal": review,
+                    "message": "Proposal created. Review the exact patch and risk before any separate approval.",
+                })
+            except (OpenRouterRepairError, RepairProposalError, MaintenanceApprovalError, ValueError, TypeError) as exc:
+                self.send_json(400, {"success": False, "error": str(exc)})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "AI repair proposal could not be prepared safely"})
             return
         if self.path == "/maintenance/repair/approve":
             owner = maintenance_sessions.verify(self.access_token())

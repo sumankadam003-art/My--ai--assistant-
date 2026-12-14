@@ -9,7 +9,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, testMaintenanceProvider, touchMaintenanceSession, verifyMaintenanceChallenge,
-  runMaintenanceDiagnostics, getMaintenanceRepairProposals, generateMaintenanceRepairPlan, approveMaintenanceRepair, executeMaintenanceRepair, getMaintenanceHistory,
+  runMaintenanceDiagnostics, getMaintenanceRepairProposals, generateMaintenanceRepairPlan, previewMaintenanceAIRepair, generateMaintenanceAIRepair, approveMaintenanceRepair, executeMaintenanceRepair, getMaintenanceHistory,
   type MaintenanceRepairProposal, type MaintenanceRepairPlan, type MaintenanceHistoryEvent,
   type MaintenanceDiagnosticReport, type MaintenanceHealthItem, type MaintenanceHealthReport, type MaintenanceInferenceResult,
 } from '../maintenanceAuth';
@@ -63,6 +63,10 @@ export default function MaintenanceScreen() {
   const [repairBusy, setRepairBusy] = useState(false);
   const [repairMessage, setRepairMessage] = useState('');
   const [repairPlan, setRepairPlan] = useState<MaintenanceRepairPlan | null>(null);
+  const [repairIssueSummary, setRepairIssueSummary] = useState('');
+  const [repairSelectedFiles, setRepairSelectedFiles] = useState('src/maintenance/repair_engine.py');
+  const [repairAiPreview, setRepairAiPreview] = useState<import('../maintenanceAuth').MaintenanceAIRepairPreview | null>(null);
+  const [repairAiBusy, setRepairAiBusy] = useState(false);
   const [maintenanceHistory, setMaintenanceHistory] = useState<MaintenanceHistoryEvent[]>([]);
   const lastActivity = useRef(0);
   const lastServerTouch = useRef(0);
@@ -224,6 +228,44 @@ export default function MaintenanceScreen() {
       setRepairMessage(requestError instanceof Error ? requestError.message : 'Repair planning failed safely.');
     } finally {
       setRepairBusy(false);
+    }
+  }
+
+  async function previewAIRepair() {
+    if (!sessionToken || repairAiBusy || !repairIssueSummary.trim()) return;
+    const paths = repairSelectedFiles.split(/[\n,]/).map(value => value.trim()).filter(Boolean);
+    setRepairAiBusy(true);
+    setRepairAiPreview(null);
+    setRepairMessage('');
+    try {
+      const preview = await previewMaintenanceAIRepair(sessionToken, repairIssueSummary.trim(), paths);
+      setRepairAiPreview(preview);
+      setRepairMessage('Preview ready. No source files have been sent to OpenRouter yet.');
+    } catch (requestError) {
+      setRepairMessage(requestError instanceof Error ? requestError.message : 'Could not prepare the source-sharing preview.');
+    } finally {
+      setRepairAiBusy(false);
+    }
+  }
+
+  async function generateAIRepair() {
+    if (!sessionToken || !repairAiPreview || repairAiBusy) return;
+    setRepairAiBusy(true);
+    setRepairMessage('Sending only the reviewed files to OpenRouter after your explicit consent…');
+    try {
+      const proposal = await generateMaintenanceAIRepair(
+        sessionToken, repairAiPreview.preview_id, repairAiPreview.sharing_digest,
+      );
+      setRepairAiPreview(null);
+      setSelectedProposal(proposal);
+      setRepairApprovalToken('');
+      setRepairConfirmation('');
+      setRepairProposals(await getMaintenanceRepairProposals(sessionToken));
+      setRepairMessage('OpenRouter generated a proposal. Nothing has been changed. Review the exact patch below.');
+    } catch (requestError) {
+      setRepairMessage(requestError instanceof Error ? requestError.message : 'AI repair generation failed safely.');
+    } finally {
+      setRepairAiBusy(false);
     }
   }
 
@@ -484,6 +526,47 @@ export default function MaintenanceScreen() {
                           <Text style={styles.healthDetail}>{item.reason}</Text>
                         </View>
                       ))}
+                    </View>
+                  ) : null}
+                  <Text style={styles.readOnlyLabel}>OPENROUTER AI REPAIR · SEPARATE FROM GEMINI/GROQ CHAT</Text>
+                  <Text style={styles.healthDetail}>Choose the exact source files and describe one issue. Preview shows filenames, sizes and SHA-256 hashes only. Nothing is sent until you press the separate consent button.</Text>
+                  <TextInput
+                    value={repairIssueSummary}
+                    onChangeText={value => { setRepairIssueSummary(value); setRepairAiPreview(null); }}
+                    placeholder="Describe the specific bug to repair"
+                    placeholderTextColor="#7891A5"
+                    multiline
+                    style={[styles.answerInput, { minHeight: 72, textAlignVertical: 'top' }]}
+                  />
+                  <TextInput
+                    value={repairSelectedFiles}
+                    onChangeText={value => { setRepairSelectedFiles(value); setRepairAiPreview(null); }}
+                    placeholder="Project-relative source paths, comma separated"
+                    placeholderTextColor="#7891A5"
+                    multiline
+                    style={[styles.answerInput, { minHeight: 64, textAlignVertical: 'top' }]}
+                  />
+                  <TouchableOpacity onPress={() => { void previewAIRepair(); }} disabled={repairAiBusy || !repairIssueSummary.trim()} style={styles.refreshButton}>
+                    <Text style={styles.secondaryText}>{repairAiBusy ? 'PREPARING…' : 'PREVIEW EXACT DATA TO SHARE'}</Text>
+                  </TouchableOpacity>
+                  {repairAiPreview ? (
+                    <View style={styles.diagnosticCard}>
+                      <Text style={styles.healthName}>EXTERNAL SHARING PREVIEW</Text>
+                      <Text style={styles.healthDetail}>Provider: OpenRouter · Model: {repairAiPreview.model}</Text>
+                      <Text style={styles.healthDetail}>Issue summary and {repairAiPreview.diagnostic_fact_count} diagnostic facts will also be sent.</Text>
+                      {repairAiPreview.files.map(file => (
+                        <View key={file.path} style={styles.healthRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.healthName}>{file.path}</Text>
+                            <Text style={styles.healthDetail}>{file.bytes} bytes · SHA-256 {file.sha256}</Text>
+                          </View>
+                        </View>
+                      ))}
+                      <Text style={styles.healthDetail}>{repairAiPreview.notice}</Text>
+                      <Text style={styles.healthDetail}>This consent authorizes sending only the files listed above, their contents, the issue summary and the listed diagnostic facts. It does not approve applying any patch.</Text>
+                      <TouchableOpacity onPress={() => { void generateAIRepair(); }} disabled={repairAiBusy} style={[styles.primaryButton, repairAiBusy && styles.disabledButton]}>
+                        <Text style={styles.primaryText}>I CONSENT · SEND THESE FILES TO OPENROUTER</Text>
+                      </TouchableOpacity>
                     </View>
                   ) : null}
                   <Text style={styles.readOnlyLabel}>PATCH PROPOSALS · REVIEW BEFORE EXECUTION</Text>
