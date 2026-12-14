@@ -9,9 +9,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, testMaintenanceProvider, touchMaintenanceSession, verifyMaintenanceChallenge,
-  runMaintenanceDiagnostics, getMaintenanceRepairProposals, generateMaintenanceRepairPlan, previewMaintenanceAIRepair, generateMaintenanceAIRepair, approveMaintenanceRepair, executeMaintenanceRepair, getMaintenanceHistory,
+  runMaintenanceDiagnostics, getMaintenanceRepairProposals, generateMaintenanceRepairPlan, prepareAutomaticMaintenanceRepair, previewMaintenanceAIRepair, generateMaintenanceAIRepair, approveMaintenanceRepair, executeMaintenanceRepair, getMaintenanceHistory,
   type MaintenanceRepairProposal, type MaintenanceRepairPlan, type MaintenanceHistoryEvent,
-  type MaintenanceDiagnosticReport, type MaintenanceHealthItem, type MaintenanceHealthReport, type MaintenanceInferenceResult,
+  type AutomaticMaintenancePlan, type MaintenanceDiagnosticReport, type MaintenanceHealthItem, type MaintenanceHealthReport, type MaintenanceInferenceResult,
 } from '../maintenanceAuth';
 
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -62,7 +62,7 @@ export default function MaintenanceScreen() {
   const [repairApprovalToken, setRepairApprovalToken] = useState('');
   const [repairBusy, setRepairBusy] = useState(false);
   const [repairMessage, setRepairMessage] = useState('');
-  const [repairPlan, setRepairPlan] = useState<MaintenanceRepairPlan | null>(null);
+  const [repairPlan, setRepairPlan] = useState<MaintenanceRepairPlan | null>(null);\n  const [automaticRepairPlan, setAutomaticRepairPlan] = useState<AutomaticMaintenancePlan | null>(null);
   const [repairIssueSummary, setRepairIssueSummary] = useState('');
   const [repairSelectedFiles, setRepairSelectedFiles] = useState('src/maintenance/repair_engine.py');
   const [repairAiPreview, setRepairAiPreview] = useState<import('../maintenanceAuth').MaintenanceAIRepairPreview | null>(null);
@@ -228,6 +228,30 @@ export default function MaintenanceScreen() {
       setRepairMessage(requestError instanceof Error ? requestError.message : 'Repair planning failed safely.');
     } finally {
       setRepairBusy(false);
+    }
+  }
+
+  async function prepareAutomaticRepair() {
+    if (!sessionToken || repairAiBusy || repairBusy) return;
+    noteActivity();
+    setRepairAiBusy(true);
+    setRepairMessage('');
+    setRepairAiPreview(null);
+    try {
+      const result = await prepareAutomaticMaintenanceRepair(sessionToken);
+      setAutomaticRepairPlan(result.plan);
+      if (result.preview_available && result.preview) {
+        setRepairAiPreview(result.preview);
+        setRepairIssueSummary('Review the automatically identified source validation failures. Propose the smallest safe patch only.');
+        setRepairSelectedFiles(result.plan.candidate_files.join('\\n'));
+        setRepairMessage('Automatic scan complete. Review the exact file list below. No source has been sent to OpenRouter.');
+      } else {
+        setRepairMessage(result.message);
+      }
+    } catch (requestError) {
+      setRepairMessage(requestError instanceof Error ? requestError.message : 'Automatic maintenance preparation failed safely.');
+    } finally {
+      setRepairAiBusy(false);
     }
   }
 
@@ -526,6 +550,27 @@ export default function MaintenanceScreen() {
                           <Text style={styles.healthDetail}>{item.reason}</Text>
                         </View>
                       ))}
+                    </View>
+                  ) : null}
+                  <Text style={styles.readOnlyLabel}>AUTOMATIC MAINTENANCE · SAFE SCAN</Text>
+                  <Text style={styles.healthDetail}>Scan fresh diagnostics, map known source-validation failures to a fixed safe file allowlist, and prepare a local preview. This does not contact OpenRouter or modify files.</Text>
+                  <TouchableOpacity onPress={() => { void prepareAutomaticRepair(); }} disabled={repairAiBusy || repairBusy} style={styles.primaryButton}>
+                    <Text style={styles.primaryText}>{repairAiBusy ? 'SCANNING…' : 'AUTOMATICALLY SCAN & PREPARE REPAIR'}</Text>
+                  </TouchableOpacity>
+                  {automaticRepairPlan ? (
+                    <View style={styles.diagnosticCard}>
+                      <Text style={styles.healthName}>AUTOMATIC SCAN RESULT</Text>
+                      <Text style={styles.healthDetail}>Reviewed: {automaticRepairPlan.summary.findings_reviewed} · Repair candidates: {automaticRepairPlan.summary.repair_candidates} · Manual review: {automaticRepairPlan.summary.manual_review}</Text>
+                      {automaticRepairPlan.items.map((item, index) => (
+                        <View key={item.finding_id + index} style={styles.healthRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.healthName}>{item.state} · {item.finding_id}</Text>
+                            <Text style={styles.healthDetail}>{item.status} · {item.source_path || 'No source file selected'}</Text>
+                            <Text style={styles.healthDetail}>{item.next_step}</Text>
+                          </View>
+                        </View>
+                      ))}
+                      <Text style={styles.healthDetail}>Provider contacted: No · Source shared: No · Files modified: No.</Text>
                     </View>
                   ) : null}
                   <Text style={styles.readOnlyLabel}>OPENROUTER AI REPAIR · SEPARATE FROM GEMINI/GROQ CHAT</Text>
