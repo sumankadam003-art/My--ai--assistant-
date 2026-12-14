@@ -92,6 +92,15 @@ class OpenRouterRepairServiceTests(unittest.TestCase):
         self.assertEqual(list(self.calls[0]["files"]), ["src/maintenance/sample.py"])
         self.assertEqual(self.calls[0]["files"]["src/maintenance/sample.py"]["content"], "VALUE = 1\n")
 
+    def test_authentication_and_security_sources_are_excluded(self):
+        (self.root / "src" / "local_owner_auth.py").write_text("def verify():\\n    return True\\n", encoding="utf-8")
+        with self.assertRaises(OpenRouterRepairError):
+            self.service.create_preview(
+                "owner-1", issue_summary="Review authentication",
+                selected_files=["src/local_owner_auth.py"],
+            )
+        self.assertEqual(self.calls, [])
+
     def test_secret_like_source_is_rejected_before_preview(self):
         (self.root / "src" / "maintenance" / "sample.py").write_text('API_KEY = "super-secret-value-12345"\n', encoding="utf-8")
         with self.assertRaises(OpenRouterRepairError):

@@ -24,6 +24,7 @@ _FORBIDDEN_PARTS = frozenset({
     ".git", ".env", "node_modules", "__pycache__", ".expo",
     "logs", "data", "models", "backups", ".neha_backups",
 })
+_SENSITIVE_PATH_TOKENS = ("auth", "security", "permission", "credential", "secret", "approval", "token")
 _SECRET_PATTERNS = (
     re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|client[_-]?secret|private[_-]?key)\s*[:=]\s*['\"][^'\"]{8,}"),
     re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{16,}"),
@@ -75,6 +76,8 @@ def _read_safe_source(project_root, relative):
         raise OpenRouterRepairError("Only normalized, visible project-relative paths can be shared.")
     if any(part.lower() in _FORBIDDEN_PARTS for part in pure.parts):
         raise OpenRouterRepairError("The selected path is excluded from external repair.")
+    if any(token in part.lower() for token in _SENSITIVE_PATH_TOKENS for part in pure.parts):
+        raise OpenRouterRepairError("Authentication, authorization, and security files are excluded from AI repair.")
     if not relative.startswith(_ALLOWED_ROOTS) or pure.suffix.lower() not in _ALLOWED_SUFFIXES:
         raise OpenRouterRepairError("Select existing source files only from src/, tests/, or neha-mobile/src/.")
     candidate = project_root.joinpath(*pure.parts)
