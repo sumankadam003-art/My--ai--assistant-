@@ -849,6 +849,31 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertIn("verification failed", result["error"].lower())
         self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
 
+
+    def test_maintenance_repair_regression_failure_rolls_back_source(self):
+        root, token = self._repair_test_context()
+        (root / "tests" / "test_sample.py").write_text(
+            "from sample import VALUE\\n\\ndef test_regression_expectation():\\n    assert VALUE == 1\\n",
+            encoding="utf-8",
+        )
+        status, created = self._create_repair_test_proposal(token)
+        self.assertEqual(status, 200)
+        proposal_id = created["proposal"]["proposal_id"]
+        status, approval = self.request(
+            "POST", "/maintenance/repair/approve",
+            {"proposal_id": proposal_id}, token=token,
+        )
+        self.assertEqual(status, 200)
+
+        status, result = self.request(
+            "POST", "/maintenance/repair/execute",
+            {"proposal_id": proposal_id, "approval_token": approval["approval_token"]},
+            token=token,
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("regression suite failed", result["error"].lower())
+        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
+
     def test_maintenance_repair_expired_proposal_cannot_be_approved(self):
         _, token = self._repair_test_context()
         status, created = self._create_repair_test_proposal(token)
