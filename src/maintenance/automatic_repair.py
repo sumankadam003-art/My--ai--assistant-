@@ -51,7 +51,7 @@ class AutomaticRepairPlanner:
             if status in {"AVAILABLE", "ONLINE", "TESTS_PASSED", "SOURCE_VALID", "CLIENT_CONNECTED"}:
                 continue
             path = _SAFE_SOURCE_PATHS.get(finding_id)
-            if path and status in _REPAIRABLE_STATUSES and path not in seen:
+            if path and status in _REPAIRABLE_STATUSES and path not in seen and len(candidates) < 5:
                 seen.add(path)
                 candidates.append(path)
                 items.append({
