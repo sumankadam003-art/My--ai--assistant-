@@ -189,6 +189,12 @@ export type MaintenanceRepairProposal = {
   backup_required: boolean; backup_policy: string; extra_confirmation: string | null;
   execution_enabled: boolean;
 };
+export type MaintenanceAIRepairPreview = {
+  success: true; preview_id: string; sharing_digest: string; expires_in_seconds: number;
+  provider: 'openrouter'; model: string;
+  files: { path: string; sha256: string; bytes: number }[];
+  diagnostic_fact_count: number; notice: string;
+};
 export type MaintenanceHistoryEvent = {
   timestamp: number; proposal_id: string; proposal_digest: string; risk_level: string;
   status: string; backup_id: string; affected_files: string[]; detail: string;
@@ -208,6 +214,23 @@ async function maintenanceRequest(accessToken: string, path: string, method = 'G
 export async function getMaintenanceRepairProposals(accessToken: string): Promise<MaintenanceRepairProposal[]> {
   const data = await maintenanceRequest(accessToken, '/maintenance/repair/proposals');
   return Array.isArray(data.proposals) ? data.proposals as MaintenanceRepairProposal[] : [];
+}
+export async function previewMaintenanceAIRepair(
+  accessToken: string, issueSummary: string, selectedFiles: string[],
+): Promise<MaintenanceAIRepairPreview> {
+  const data = await maintenanceRequest(accessToken, '/maintenance/repair/ai/preview', 'POST', {
+    issue_summary: issueSummary, selected_files: selectedFiles, diagnostic_facts: [],
+  });
+  return data as MaintenanceAIRepairPreview;
+}
+export async function generateMaintenanceAIRepair(
+  accessToken: string, previewId: string, sharingDigest: string,
+): Promise<MaintenanceRepairProposal> {
+  const data = await maintenanceRequest(accessToken, '/maintenance/repair/ai/generate', 'POST', {
+    preview_id: previewId, sharing_digest: sharingDigest, share_with_provider: true,
+  });
+  if (!data.proposal || data.provider !== 'openrouter') throw new Error('OpenRouter did not return a valid repair proposal.');
+  return data.proposal as MaintenanceRepairProposal;
 }
 export async function approveMaintenanceRepair(accessToken: string, proposalId: string, confirmation?: string): Promise<{ approval_token: string; expires_in_seconds: number }> {
   const data = await maintenanceRequest(accessToken, '/maintenance/repair/approve', 'POST', { proposal_id: proposalId, ...(confirmation ? { confirmation } : {}) });
