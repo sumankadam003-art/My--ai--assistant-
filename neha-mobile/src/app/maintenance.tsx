@@ -62,7 +62,8 @@ export default function MaintenanceScreen() {
   const [repairApprovalToken, setRepairApprovalToken] = useState('');
   const [repairBusy, setRepairBusy] = useState(false);
   const [repairMessage, setRepairMessage] = useState('');
-  const [repairPlan, setRepairPlan] = useState<MaintenanceRepairPlan | null>(null);\n  const [automaticRepairPlan, setAutomaticRepairPlan] = useState<AutomaticMaintenancePlan | null>(null);
+  const [repairPlan, setRepairPlan] = useState<MaintenanceRepairPlan | null>(null);
+  const [automaticRepairPlan, setAutomaticRepairPlan] = useState<AutomaticMaintenancePlan | null>(null);
   const [repairIssueSummary, setRepairIssueSummary] = useState('');
   const [repairSelectedFiles, setRepairSelectedFiles] = useState('src/maintenance/repair_engine.py');
   const [repairAiPreview, setRepairAiPreview] = useState<import('../maintenanceAuth').MaintenanceAIRepairPreview | null>(null);
@@ -243,7 +244,7 @@ export default function MaintenanceScreen() {
       if (result.preview_available && result.preview) {
         setRepairAiPreview(result.preview);
         setRepairIssueSummary('Review the automatically identified source validation failures. Propose the smallest safe patch only.');
-        setRepairSelectedFiles(result.plan.candidate_files.join('\\n'));
+        setRepairSelectedFiles(result.plan.candidate_files.join('\n'));
         setRepairMessage('Automatic scan complete. Review the exact file list below. No source has been sent to OpenRouter.');
       } else {
         setRepairMessage(result.message);
