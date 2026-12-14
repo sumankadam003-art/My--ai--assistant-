@@ -706,10 +706,10 @@ class ActionAPIIntegrationTests(unittest.TestCase):
     def _repair_test_context(self):
         temporary = tempfile.TemporaryDirectory()
         root = Path(temporary.name)
-        (root / "sample.py").write_text("VALUE = 1\\n", encoding="utf-8")
+        (root / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
         (root / "tests").mkdir()
         (root / "tests" / "test_sample.py").write_text(
-            "from sample import VALUE\\n\\ndef test_repaired_value():\\n    assert VALUE == 2\\n",
+            "from sample import VALUE\n\ndef test_repaired_value():\n    assert VALUE == 2\n",
             encoding="utf-8",
         )
 
@@ -741,11 +741,11 @@ class ActionAPIIntegrationTests(unittest.TestCase):
 
     def _create_repair_test_proposal(self, token, replacement="VALUE = 2"):
         patch_text = (
-            "--- a/sample.py\\n"
-            "+++ b/sample.py\\n"
-            "@@ -1 +1 @@\\n"
-            "-VALUE = 1\\n"
-            "+" + replacement + "\\n"
+            "--- a/sample.py\n"
+            "+++ b/sample.py\n"
+            "@@ -1 +1 @@\n"
+            "-VALUE = 1\n"
+            "+" + replacement + "\n"
         )
         return self.request("POST", "/maintenance/repair/proposals", {
             "issue_id": "api-repair-test",
@@ -773,7 +773,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         status, result = self._create_repair_test_proposal(token)
         self.assertEqual(status, 200)
         self.assertTrue(result["success"])
-        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
+        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\n")
         status, listed = self.request(
             "GET", "/maintenance/repair/proposals", token=token,
         )
@@ -806,7 +806,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertEqual(executed["status"], "APPLIED_VERIFIED")
         self.assertTrue(executed["backup_verified"])
         self.assertTrue(executed["verification"]["python_regression_suite"])
-        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 2\\n")
+        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 2\n")
 
     def test_maintenance_repair_expired_approval_is_rejected_without_writing(self):
         root, token = self._repair_test_context()
@@ -827,7 +827,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             token=token,
         )
         self.assertEqual(status, 409)
-        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
+        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\n")
 
     def test_maintenance_repair_failed_verification_rolls_back_source(self):
         root, token = self._repair_test_context()
@@ -847,13 +847,13 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(status, 409)
         self.assertIn("verification failed", result["error"].lower())
-        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
+        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\n")
 
 
     def test_maintenance_repair_regression_failure_rolls_back_source(self):
         root, token = self._repair_test_context()
         (root / "tests" / "test_sample.py").write_text(
-            "from sample import VALUE\\n\\ndef test_regression_expectation():\\n    assert VALUE == 1\\n",
+            "from sample import VALUE\n\ndef test_regression_expectation():\n    assert VALUE == 1\n",
             encoding="utf-8",
         )
         status, created = self._create_repair_test_proposal(token)
@@ -872,7 +872,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(status, 409)
         self.assertIn("regression suite failed", result["error"].lower())
-        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
+        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\n")
 
     def test_maintenance_repair_expired_proposal_cannot_be_approved(self):
         _, token = self._repair_test_context()
