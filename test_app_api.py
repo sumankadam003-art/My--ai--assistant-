@@ -893,7 +893,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         root = Path(temporary.name)
         (root / "src" / "maintenance").mkdir(parents=True)
-        (root / "src" / "maintenance" / "sample.py").write_text("VALUE = 1\\n", encoding="utf-8")
+        (root / "src" / "maintenance" / "sample.py").write_text("VALUE = 1\n", encoding="utf-8")
         old_engine = app_api._maintenance_repair_engine
         old_provider = app_api._maintenance_openrouter_repair
         calls = []
@@ -904,7 +904,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             "how": "Change the constant to 2.",
             "critical_outcomes": ["The expected value is restored."],
             "affected_files": ["src/maintenance/sample.py"],
-            "patch": "--- a/src/maintenance/sample.py\\n+++ b/src/maintenance/sample.py\\n@@ -1 +1 @@\\n-VALUE = 1\\n+VALUE = 2\\n",
+            "patch": "--- a/src/maintenance/sample.py\n+++ b/src/maintenance/sample.py\n@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 2\n",
             "verification_steps": ["Run the existing regression suite."],
             "recovery_plan": "Restore the verified backup if verification fails.",
         }
@@ -947,7 +947,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(list(calls[0]["files"]), ["src/maintenance/sample.py"])
         self.assertEqual(result["proposal"]["affected_files"], ["src/maintenance/sample.py"])
-        self.assertEqual((root / "src" / "maintenance" / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
+        self.assertEqual((root / "src" / "maintenance" / "sample.py").read_text("utf-8"), "VALUE = 1\n")
 
     def test_openrouter_repair_routes_require_workshop_authentication(self):
         with patch.object(app_api._maintenance_openrouter_repair, "create_preview") as preview:
