@@ -888,5 +888,74 @@ class ActionAPIIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(status, 404)
 
+
+    def test_openrouter_preview_and_generation_require_separate_explicit_consent(self):
+        temporary = tempfile.TemporaryDirectory()
+        root = Path(temporary.name)
+        (root / "src" / "maintenance").mkdir(parents=True)
+        (root / "src" / "maintenance" / "sample.py").write_text("VALUE = 1\\n", encoding="utf-8")
+        old_engine = app_api._maintenance_repair_engine
+        old_provider = app_api._maintenance_openrouter_repair
+        calls = []
+        generated = {
+            "issue_id": "api.openrouter.test",
+            "title": "Correct sample value",
+            "why": "The sample constant is wrong.",
+            "how": "Change the constant to 2.",
+            "critical_outcomes": ["The expected value is restored."],
+            "affected_files": ["src/maintenance/sample.py"],
+            "patch": "--- a/src/maintenance/sample.py\\n+++ b/src/maintenance/sample.py\\n@@ -1 +1 @@\\n-VALUE = 1\\n+VALUE = 2\\n",
+            "verification_steps": ["Run the existing regression suite."],
+            "recovery_plan": "Restore the verified backup if verification fails.",
+        }
+        def provider_call(**kwargs):
+            calls.append(kwargs)
+            import json
+            return json.dumps(generated)
+        app_api._maintenance_repair_engine = app_api.RepairEngine(root)
+        app_api._maintenance_openrouter_repair = app_api.OpenRouterRepairService(root, provider_call=provider_call)
+        self.addCleanup(lambda: setattr(app_api, "_maintenance_repair_engine", old_engine))
+        self.addCleanup(lambda: setattr(app_api, "_maintenance_openrouter_repair", old_provider))
+        self.addCleanup(temporary.cleanup)
+        token = app_api.maintenance_sessions.issue("test-owner")["access_token"]
+
+        with patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-key"}):
+            status, preview = self.request("POST", "/maintenance/repair/ai/preview", {
+                "issue_summary": "Fix sample constant",
+                "selected_files": ["src/maintenance/sample.py"],
+                "diagnostic_facts": [],
+            }, token=token)
+            self.assertEqual(status, 200)
+            self.assertEqual(calls, [])
+            self.assertNotIn("content", preview["files"][0])
+
+            status, rejected = self.request("POST", "/maintenance/repair/ai/generate", {
+                "preview_id": preview["preview_id"],
+                "sharing_digest": preview["sharing_digest"],
+                "share_with_provider": False,
+            }, token=token)
+            self.assertEqual(status, 400)
+            self.assertEqual(calls, [])
+
+            status, result = self.request("POST", "/maintenance/repair/ai/generate", {
+                "preview_id": preview["preview_id"],
+                "sharing_digest": preview["sharing_digest"],
+                "share_with_provider": True,
+            }, token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["provider"], "openrouter")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(list(calls[0]["files"]), ["src/maintenance/sample.py"])
+        self.assertEqual(result["proposal"]["affected_files"], ["src/maintenance/sample.py"])
+        self.assertEqual((root / "src" / "maintenance" / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
+
+    def test_openrouter_repair_routes_require_workshop_authentication(self):
+        with patch.object(app_api._maintenance_openrouter_repair, "create_preview") as preview:
+            status, result = self.request("POST", "/maintenance/repair/ai/preview", {
+                "issue_summary": "test", "selected_files": ["src/app.py"],
+            }, token="invalid")
+        self.assertEqual(status, 401)
+        preview.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()

@@ -233,7 +233,7 @@ export default function MaintenanceScreen() {
 
   async function previewAIRepair() {
     if (!sessionToken || repairAiBusy || !repairIssueSummary.trim()) return;
-    const paths = repairSelectedFiles.split(/[\\n,]/).map(value => value.trim()).filter(Boolean);
+    const paths = repairSelectedFiles.split(/[\n,]/).map(value => value.trim()).filter(Boolean);
     setRepairAiBusy(true);
     setRepairAiPreview(null);
     setRepairMessage('');
