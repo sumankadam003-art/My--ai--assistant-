@@ -871,7 +871,7 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             token=token,
         )
         self.assertEqual(status, 409)
-        self.assertIn("regression suite failed", result["error"].lower())
+        self.assertEqual(result["error"], "Post-repair verification failed.")
         self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\n")
 
     def test_maintenance_repair_expired_proposal_cannot_be_approved(self):
