@@ -1,5 +1,7 @@
 import json
 import threading
+import tempfile
+from pathlib import Path
 import unittest
 from http.server import ThreadingHTTPServer
 from urllib.error import HTTPError
@@ -699,6 +701,167 @@ class ActionAPIIntegrationTests(unittest.TestCase):
             "demo", "demo.read", {"query": "status"},
             actor="test-owner", owner_approved=True,
         )
+
+
+    def _repair_test_context(self):
+        temporary = tempfile.TemporaryDirectory()
+        root = Path(temporary.name)
+        (root / "sample.py").write_text("VALUE = 1\\n", encoding="utf-8")
+        (root / "tests").mkdir()
+        (root / "tests" / "test_sample.py").write_text(
+            "from sample import VALUE\\n\\ndef test_repaired_value():\\n    assert VALUE == 2\\n",
+            encoding="utf-8",
+        )
+
+        old_engine = app_api._maintenance_repair_engine
+        old_executor = app_api._maintenance_repair_executor
+        old_approval = app_api._maintenance_approval_service
+        with app_api._maintenance_proposals_lock:
+            old_proposals = dict(app_api._maintenance_proposals)
+            app_api._maintenance_proposals.clear()
+
+        self.addCleanup(temporary.cleanup)
+
+        def restore_repair_state():
+            app_api._maintenance_repair_engine = old_engine
+            app_api._maintenance_repair_executor = old_executor
+            app_api._maintenance_approval_service = old_approval
+            with app_api._maintenance_proposals_lock:
+                app_api._maintenance_proposals.clear()
+                app_api._maintenance_proposals.update(old_proposals)
+
+        self.addCleanup(restore_repair_state)
+        app_api._maintenance_repair_engine = app_api.RepairEngine(root)
+        app_api._maintenance_repair_executor = app_api.RepairExecutor(root)
+        app_api._maintenance_approval_service = app_api.MaintenanceApprovalService(
+            app_api.ApprovalStore(ttl_seconds=120)
+        )
+        token = app_api.maintenance_sessions.issue("test-owner")["access_token"]
+        return root, token
+
+    def _create_repair_test_proposal(self, token, replacement="VALUE = 2"):
+        patch_text = (
+            "--- a/sample.py\\n"
+            "+++ b/sample.py\\n"
+            "@@ -1 +1 @@\\n"
+            "-VALUE = 1\\n"
+            "+" + replacement + "\\n"
+        )
+        return self.request("POST", "/maintenance/repair/proposals", {
+            "issue_id": "api-repair-test",
+            "title": "Repair sample value",
+            "why": "The sample value is incorrect.",
+            "how": "Replace the incorrect value with the expected value.",
+            "critical_outcomes": ["The sample module imports successfully."],
+            "affected_files": ["sample.py"],
+            "patch": patch_text,
+            "verification_steps": ["Run the repository regression suite."],
+            "recovery_plan": "Restore the verified backup if checks fail.",
+        }, token=token)
+
+    def test_maintenance_repair_proposal_requires_workshop_session(self):
+        with patch.object(app_api._maintenance_repair_engine, "prepare_proposal") as prepare:
+            status, result = self.request(
+                "POST", "/maintenance/repair/proposals",
+                {"issue_id": "unauthorized"}, token="invalid",
+            )
+        self.assertEqual(status, 401)
+        prepare.assert_not_called()
+
+    def test_maintenance_repair_proposal_is_read_only_and_listed_for_owner(self):
+        root, token = self._repair_test_context()
+        status, result = self._create_repair_test_proposal(token)
+        self.assertEqual(status, 200)
+        self.assertTrue(result["success"])
+        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
+        status, listed = self.request(
+            "GET", "/maintenance/repair/proposals", token=token,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(listed["proposals"]), 1)
+        self.assertEqual(
+            listed["proposals"][0]["proposal_id"],
+            result["proposal"]["proposal_id"],
+        )
+
+    def test_maintenance_repair_approval_and_execution_run_regression_suite(self):
+        root, token = self._repair_test_context()
+        status, created = self._create_repair_test_proposal(token)
+        self.assertEqual(status, 200)
+        proposal_id = created["proposal"]["proposal_id"]
+
+        status, approval = self.request(
+            "POST", "/maintenance/repair/approve",
+            {"proposal_id": proposal_id}, token=token,
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(approval["approval_token"])
+
+        status, executed = self.request(
+            "POST", "/maintenance/repair/execute",
+            {"proposal_id": proposal_id, "approval_token": approval["approval_token"]},
+            token=token,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(executed["status"], "APPLIED_VERIFIED")
+        self.assertTrue(executed["backup_verified"])
+        self.assertTrue(executed["verification"]["python_regression_suite"])
+        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 2\\n")
+
+    def test_maintenance_repair_expired_approval_is_rejected_without_writing(self):
+        root, token = self._repair_test_context()
+        status, created = self._create_repair_test_proposal(token)
+        self.assertEqual(status, 200)
+        proposal_id = created["proposal"]["proposal_id"]
+        status, approval = self.request(
+            "POST", "/maintenance/repair/approve",
+            {"proposal_id": proposal_id}, token=token,
+        )
+        self.assertEqual(status, 200)
+
+        clock = app_api._maintenance_approval_service._store._clock
+        app_api._maintenance_approval_service._store._clock = lambda: clock() + 121
+        status, result = self.request(
+            "POST", "/maintenance/repair/execute",
+            {"proposal_id": proposal_id, "approval_token": approval["approval_token"]},
+            token=token,
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
+
+    def test_maintenance_repair_failed_verification_rolls_back_source(self):
+        root, token = self._repair_test_context()
+        status, created = self._create_repair_test_proposal(token, "def broken(:")
+        self.assertEqual(status, 200)
+        proposal_id = created["proposal"]["proposal_id"]
+        status, approval = self.request(
+            "POST", "/maintenance/repair/approve",
+            {"proposal_id": proposal_id}, token=token,
+        )
+        self.assertEqual(status, 200)
+
+        status, result = self.request(
+            "POST", "/maintenance/repair/execute",
+            {"proposal_id": proposal_id, "approval_token": approval["approval_token"]},
+            token=token,
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("verification failed", result["error"].lower())
+        self.assertEqual((root / "sample.py").read_text("utf-8"), "VALUE = 1\\n")
+
+    def test_maintenance_repair_expired_proposal_cannot_be_approved(self):
+        _, token = self._repair_test_context()
+        status, created = self._create_repair_test_proposal(token)
+        self.assertEqual(status, 200)
+        proposal_id = created["proposal"]["proposal_id"]
+        with app_api._maintenance_proposals_lock:
+            app_api._maintenance_proposals[proposal_id]["created_at"] = app_api.time.time() - 601
+
+        status, result = self.request(
+            "POST", "/maintenance/repair/approve",
+            {"proposal_id": proposal_id}, token=token,
+        )
+        self.assertEqual(status, 404)
 
 if __name__ == "__main__":
     unittest.main()
