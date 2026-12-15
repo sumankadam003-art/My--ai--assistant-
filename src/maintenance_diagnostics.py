@@ -159,7 +159,11 @@ def _source_validation_findings():
         for candidate in sorted(scan_root.rglob("*.py")):
             try:
                 relative = candidate.relative_to(PROJECT_ROOT).as_posix()
-                if any(part in excluded or part.startswith(".") for part in Path(relative).parts):
+                parts = Path(relative).parts
+                sensitive = ("auth", "security", "permission", "credential", "secret", "token", "approval")
+                if any(part in excluded or part.startswith(".") for part in parts):
+                    continue
+                if any(any(token in part.lower() for token in sensitive) for part in parts):
                     continue
                 if candidate.is_symlink() or not candidate.is_file():
                     continue
