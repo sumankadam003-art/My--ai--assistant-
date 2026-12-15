@@ -554,14 +554,14 @@ export default function MaintenanceScreen() {
                       ))}
                     </View>
                   ) : null}
-                  <Text style={styles.readOnlyLabel}>AUTOMATIC MAINTENANCE · SAFE SCAN</Text>
-                  <Text style={styles.healthDetail}>Scan fresh diagnostics, map known source-validation failures to a fixed safe file allowlist, and prepare a local preview. This does not contact OpenRouter or modify files.</Text>
+                  <Text style={styles.readOnlyLabel}>AUTOMATIC CODE-REPAIR WORKFLOW</Text>
+                  <Text style={styles.healthDetail}>Scan project Python source and curated test results, identify eligible failing source files, and prepare a local preview for AI patch generation. This step is read-only: it does not contact OpenRouter or modify files. Test and syntax coverage is bounded; it cannot guarantee detection of every runtime bug.</Text>
                   <TouchableOpacity onPress={() => { void prepareAutomaticRepair(); }} disabled={repairAiBusy || repairBusy} style={styles.primaryButton}>
-                    <Text style={styles.primaryText}>{repairAiBusy ? 'SCANNING…' : 'AUTOMATICALLY SCAN & PREPARE REPAIR'}</Text>
+                    <Text style={styles.primaryText}>{repairAiBusy ? 'SCANNING…' : 'SCAN FOR BUGS & PREPARE AI PATCH'}</Text>
                   </TouchableOpacity>
                   {automaticRepairPlan ? (
                     <View style={styles.diagnosticCard}>
-                      <Text style={styles.healthName}>AUTOMATIC SCAN RESULT</Text>
+                      <Text style={styles.healthName}>CODE DIAGNOSTIC RESULTS</Text>
                       <Text style={styles.healthDetail}>Reviewed: {automaticRepairPlan.summary.findings_reviewed} · Repair candidates: {automaticRepairPlan.summary.repair_candidates} · Manual review: {automaticRepairPlan.summary.manual_review}</Text>
                       {automaticRepairPlan.items.map((item, index) => (
                         <View key={item.finding_id + index} style={styles.healthRow}>
