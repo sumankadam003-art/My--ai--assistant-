@@ -888,10 +888,13 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                         # The complete repository suite is a fixed verification command.
                         # A timeout or missing test runner fails closed and triggers rollback.
                         try:
+                            verification_env = os.environ.copy()
+                            verification_env["PYTHONPATH"] = str(project_root / "src")
+                            verification_env["PYTHONDONTWRITEBYTECODE"] = "1"
                             result = subprocess.run(
-                                [sys.executable, "-m", "pytest", "-q"],
-                                cwd=str(project_root), capture_output=True,
-                                text=True, timeout=180, shell=False,
+                                [sys.executable, "-m", "pytest", "-q", "--ignore=backups"],
+                                cwd=str(project_root), env=verification_env,
+                                capture_output=True, text=True, timeout=180, shell=False,
                             )
                         except (OSError, subprocess.TimeoutExpired) as exc:
                             return {
