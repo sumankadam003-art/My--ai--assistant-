@@ -8,8 +8,9 @@ from __future__ import annotations
 from typing import Mapping
 
 
-# Deliberately excludes auth, permissions, secrets, cloud memory, API routing,
-# execution, approval, database, deployment and other protected subsystems.
+# The fixed mappings and discovered-source validation deliberately exclude
+# authentication, permissions, secrets, cloud memory, API routing, execution,
+# approval, database, deployment and other protected subsystems.
 _SAFE_SOURCE_PATHS = {
     "source.chat_gateway": "src/neha_gateway.py",
     "source.request_orchestrator": "src/request_orchestrator.py",
@@ -54,7 +55,7 @@ class AutomaticRepairPlanningError(ValueError):
 
 
 class AutomaticRepairPlanner:
-    """Map known diagnostic findings to tightly bounded repair candidates."""
+    """Map trusted syntax and failed-test diagnostics to bounded repair candidates."""
 
     def plan(self, report: Mapping) -> dict:
         if not isinstance(report, Mapping) or report.get("success") is not True:
