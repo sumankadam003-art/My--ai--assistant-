@@ -35,7 +35,7 @@ def _validated_source_path(path):
     if (
         len(parts) < 2 or parts[0] not in {"src", "tests"}
         or any(part in {"", ".", ".."} or part.startswith(".") for part in parts)
-        or any(part.lower() in _PROTECTED_PATH_PARTS for part in parts)
+        or any(any(token in part.lower() for token in _PROTECTED_PATH_PARTS) for part in parts)
         or not path.endswith((".py", ".pyi"))
     ):
         return None
