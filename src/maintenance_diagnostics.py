@@ -55,7 +55,7 @@ SOURCE_VALIDATION_PATHS = {
 }
 
 
-def _finding(check_id, category, status, evidence, probable_cause, next_step, source_path=None):
+def _finding(check_id, category, status, evidence, probable_cause, next_step, source_path=None, source_paths=None):
     severity = {
         "SOURCE_SYNTAX_ERROR": "high", "SOURCE_TOO_LARGE": "medium",
         "SOURCE_UNREADABLE": "medium", "SOURCE_PATH_REJECTED": "high",
@@ -77,6 +77,7 @@ def _finding(check_id, category, status, evidence, probable_cause, next_step, so
         "probable_cause": probable_cause,
         "next_step": next_step,
         **({"source_path": source_path} if isinstance(source_path, str) else {}),
+        **({"source_paths": list(source_paths)} if isinstance(source_paths, (list, tuple)) else {}),
     }
 
 
@@ -289,11 +290,36 @@ def _automated_test_finding():
         evidence = "The curated test command did not produce a recognizable unittest summary; detailed output was withheld."
     else:
         evidence = f"The curated maintenance regression suite failed ({count} tests run); detailed output was withheld."
+    # Extract only project-relative source paths from traceback frames. Never
+    # return assertion text, source lines, environment values or raw logs.
+    candidate_paths = []
+    for raw_path in re.findall(r'File "([^"]+)", line \\d+', output):
+        try:
+            resolved = Path(raw_path).resolve(strict=True)
+            relative = resolved.relative_to(PROJECT_ROOT.resolve()).as_posix()
+            parts = relative.split("/")
+            if (
+                parts[0] != "src" or len(parts) < 2
+                or any(part in {"", ".", ".."} or part.startswith(".") for part in parts)
+                or any(any(token in part.lower() for token in (
+                    "auth", "security", "permission", "credential", "secret", "token", "approval"
+                )) for part in parts)
+                or not relative.endswith((".py", ".pyi"))
+                or not resolved.is_file()
+            ):
+                continue
+            if relative not in candidate_paths:
+                candidate_paths.append(relative)
+            if len(candidate_paths) >= 5:
+                break
+        except (OSError, ValueError):
+            continue
     return _finding(
         "tests.repair_planner", "Automated Tests", "TESTS_FAILED",
         evidence,
         "At least one assertion or test setup step failed in the curated suite.",
-        "Review the test failure locally before proposing or approving any repair.",
+        "Review the identified source frames and test failure before proposing or approving any repair.",
+        source_paths=candidate_paths,
     )
 
 
