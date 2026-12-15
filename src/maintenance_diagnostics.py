@@ -173,10 +173,10 @@ def _source_validation_findings():
             if relative in targets.values():
                 continue
             discovered += 1
-            if discovered > 250:
+            if discovered > 70:
                 findings.append(_finding(
                     "source.discovery_limit", "Source Validation", "SOURCE_SCAN_LIMIT",
-                    "Additional Python files were not scanned because the 250-file safety limit was reached.",
+                    "Additional Python files were not scanned because the 70-file safety limit was reached.",
                     "The project contains more source files than the bounded scanner will inspect.",
                     "Narrow the source tree or review remaining files manually.",
                 ))
