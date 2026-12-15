@@ -29,6 +29,32 @@ class AutomaticRepairPlannerTests(unittest.TestCase):
         self.assertFalse(result["source_shared"])
         self.assertFalse(result["automatic_execution"])
 
+    def test_discovered_source_syntax_error_becomes_bounded_candidate(self):
+        result = self.planner.plan(report([{
+            "id": "source.discovered.0123456789abcdef",
+            "status": "SOURCE_SYNTAX_ERROR",
+            "source_path": "src/new_feature/module.py",
+        }]))
+        self.assertEqual(result["candidate_files"], ["src/new_feature/module.py"])
+        self.assertEqual(result["items"][0]["state"], "AI_REPAIR_CANDIDATE")
+
+    def test_discovered_source_path_cannot_escape_or_target_protected_code(self):
+        for path in (
+            "../../outside.py",
+            "src/authentication.py",
+            "src/security/guard.py",
+            "tests/.env.py",
+            "neha-mobile/src/app.tsx",
+        ):
+            with self.subTest(path=path):
+                result = self.planner.plan(report([{
+                    "id": "source.discovered.0123456789abcdef",
+                    "status": "SOURCE_SYNTAX_ERROR",
+                    "source_path": path,
+                }]))
+                self.assertEqual(result["candidate_files"], [])
+                self.assertEqual(result["items"][0]["state"], "MANUAL_REVIEW_REQUIRED")
+
     def test_healthy_findings_are_omitted(self):
         result = self.planner.plan(report([
             {"id": "runtime.python", "status": "AVAILABLE"},
