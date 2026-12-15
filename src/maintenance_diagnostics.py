@@ -293,7 +293,7 @@ def _automated_test_finding():
     # Extract only project-relative source paths from traceback frames. Never
     # return assertion text, source lines, environment values or raw logs.
     candidate_paths = []
-    for raw_path in re.findall(r'File "([^"]+)", line \\d+', output):
+    for raw_path in re.findall(r'File "([^"]+)", line \d+', output):
         try:
             resolved = Path(raw_path).resolve(strict=True)
             relative = resolved.relative_to(PROJECT_ROOT.resolve()).as_posix()
