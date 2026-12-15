@@ -299,33 +299,3 @@ export async function prepareAutomaticMaintenanceRepair(accessToken: string): Pr
   }
   return data as AutomaticMaintenancePreview;
 }
-
-export type AutomaticMaintenanceRunResult = {
-  success: boolean;
-  diagnostics: { overall_status?: string; summary?: Record<string, number> };
-  repair_plan: AutomaticMaintenancePlan;
-  automatic_result: {
-    success: boolean;
-    runner: string;
-    summary: { actions_run: number; files_removed: number; directories_removed: number; failures: number };
-    actions: {
-      id: string; status: string; files_removed: number; directories_removed: number;
-      failed_files: string[]; removed_paths: string[]; automatic: boolean; risk: string; reason: string;
-    }[];
-    source_files_modified: false;
-    external_provider_contacted: false;
-    shell_commands_executed: false;
-  };
-  message: string;
-};
-
-export async function runAutomaticMaintenanceRepair(accessToken: string): Promise<AutomaticMaintenanceRunResult> {
-  const data = await maintenanceRequest(accessToken, '/maintenance/repair/automatic/run', 'POST', {});
-  if (data.automatic_result?.source_files_modified !== false ||
-      data.automatic_result?.external_provider_contacted !== false ||
-      data.automatic_result?.shell_commands_executed !== false) {
-    throw new Error('Automatic maintenance runner returned an unsafe or unsupported result.');
-  }
-  return data as AutomaticMaintenanceRunResult;
-}
-
