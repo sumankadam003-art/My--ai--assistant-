@@ -55,6 +55,15 @@ class AutomaticRepairPlannerTests(unittest.TestCase):
                 self.assertEqual(result["candidate_files"], [])
                 self.assertEqual(result["items"][0]["state"], "MANUAL_REVIEW_REQUIRED")
 
+    def test_failed_test_source_frames_become_repair_candidates(self):
+        result = self.planner.plan(report([{
+            "id": "tests.repair_planner",
+            "status": "TESTS_FAILED",
+            "source_paths": ["src/request_orchestrator.py", "src/local_owner_auth.py"],
+        }]))
+        self.assertEqual(result["candidate_files"], ["src/request_orchestrator.py"])
+        self.assertEqual(result["items"][0]["state"], "AI_REPAIR_CANDIDATE")
+
     def test_healthy_findings_are_omitted(self):
         result = self.planner.plan(report([
             {"id": "runtime.python", "status": "AVAILABLE"},
