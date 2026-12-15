@@ -9,7 +9,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   closeMaintenanceSession, getMaintenanceChallenge, getMaintenanceHealth, testMaintenanceProvider, touchMaintenanceSession, verifyMaintenanceChallenge,
-  runMaintenanceDiagnostics, getMaintenanceRepairProposals, generateMaintenanceRepairPlan, prepareAutomaticMaintenanceRepair, runAutomaticMaintenanceRepair, previewMaintenanceAIRepair, generateMaintenanceAIRepair, approveMaintenanceRepair, executeMaintenanceRepair, getMaintenanceHistory,
+  runMaintenanceDiagnostics, getMaintenanceRepairProposals, generateMaintenanceRepairPlan, prepareAutomaticMaintenanceRepair, previewMaintenanceAIRepair, generateMaintenanceAIRepair, approveMaintenanceRepair, executeMaintenanceRepair, getMaintenanceHistory,
   type MaintenanceRepairProposal, type MaintenanceRepairPlan, type MaintenanceHistoryEvent,
   type AutomaticMaintenancePlan, type MaintenanceDiagnosticReport, type MaintenanceHealthItem, type MaintenanceHealthReport, type MaintenanceInferenceResult,
 } from '../maintenanceAuth';
@@ -64,7 +64,6 @@ export default function MaintenanceScreen() {
   const [repairMessage, setRepairMessage] = useState('');
   const [repairPlan, setRepairPlan] = useState<MaintenanceRepairPlan | null>(null);
   const [automaticRepairPlan, setAutomaticRepairPlan] = useState<AutomaticMaintenancePlan | null>(null);
-  const [automaticRepairResult, setAutomaticRepairResult] = useState<import('../maintenanceAuth').AutomaticMaintenanceRunResult | null>(null);
   const [repairIssueSummary, setRepairIssueSummary] = useState('');
   const [repairSelectedFiles, setRepairSelectedFiles] = useState('src/maintenance/repair_engine.py');
   const [repairAiPreview, setRepairAiPreview] = useState<import('../maintenanceAuth').MaintenanceAIRepairPreview | null>(null);
@@ -257,23 +256,6 @@ export default function MaintenanceScreen() {
     }
   }
 
-  async function runSafeAutomaticMaintenance() {
-    if (!sessionToken || repairAiBusy || repairBusy) return;
-    noteActivity();
-    setRepairAiBusy(true);
-    setRepairMessage('');
-    setAutomaticRepairResult(null);
-    try {
-      const result = await runAutomaticMaintenanceRepair(sessionToken);
-      setAutomaticRepairResult(result);
-      setAutomaticRepairPlan(result.repair_plan);
-      setRepairMessage(result.message);
-    } catch (requestError) {
-      setRepairMessage(requestError instanceof Error ? requestError.message : 'Safe automatic maintenance failed.');
-    } finally {
-      setRepairAiBusy(false);
-    }
-  }
 
   async function previewAIRepair() {
     if (!sessionToken || repairAiBusy || !repairIssueSummary.trim()) return;
@@ -572,29 +554,14 @@ export default function MaintenanceScreen() {
                       ))}
                     </View>
                   ) : null}
-                  <Text style={styles.readOnlyLabel}>AUTOMATIC SAFE REPAIR RUNNER</Text>
-                  <Text style={styles.healthDetail}>Runs fresh diagnostics and performs only the registered low-risk cleanup: generated Python bytecode caches. It never edits source code, contacts an AI provider, or runs shell commands. Code repairs continue through the separate proposal and approval flow.</Text>
-                  <TouchableOpacity onPress={() => { void runSafeAutomaticMaintenance(); }} disabled={repairAiBusy || repairBusy} style={styles.primaryButton}>
-                    <Text style={styles.primaryText}>{repairAiBusy ? 'RUNNING SAFE MAINTENANCE…' : 'RUN SAFE AUTOMATIC MAINTENANCE'}</Text>
-                  </TouchableOpacity>
-                  {automaticRepairResult ? (
-                    <View style={styles.diagnosticCard}>
-                      <Text style={styles.healthName}>AUTOMATIC RUN: {automaticRepairResult.automatic_result.success ? 'COMPLETED' : 'PARTIAL'}</Text>
-                      <Text style={styles.healthDetail}>Generated cache files removed: {automaticRepairResult.automatic_result.summary.files_removed} · Empty cache folders removed: {automaticRepairResult.automatic_result.summary.directories_removed} · Failures: {automaticRepairResult.automatic_result.summary.failures}</Text>
-                      <Text style={styles.healthDetail}>Source modified: No · External provider contacted: No · Shell commands: No.</Text>
-                      {automaticRepairResult.automatic_result.actions.flatMap(action => action.failed_files).map(path => (
-                        <Text key={path} style={styles.error}>Could not remove: {path}</Text>
-                      ))}
-                    </View>
-                  ) : null}
-                  <Text style={styles.readOnlyLabel}>AUTOMATIC MAINTENANCE · SAFE SCAN</Text>
-                  <Text style={styles.healthDetail}>Scan fresh diagnostics, map known source-validation failures to a fixed safe file allowlist, and prepare a local preview. This does not contact OpenRouter or modify files.</Text>
+                  <Text style={styles.readOnlyLabel}>AUTOMATIC CODE-REPAIR WORKFLOW</Text>
+                  <Text style={styles.healthDetail}>Scan project Python source and curated test results, identify eligible failing source files, and prepare a local preview for AI patch generation. This step is read-only: it does not contact OpenRouter or modify files. Test and syntax coverage is bounded; it cannot guarantee detection of every runtime bug.</Text>
                   <TouchableOpacity onPress={() => { void prepareAutomaticRepair(); }} disabled={repairAiBusy || repairBusy} style={styles.primaryButton}>
-                    <Text style={styles.primaryText}>{repairAiBusy ? 'SCANNING…' : 'AUTOMATICALLY SCAN & PREPARE REPAIR'}</Text>
+                    <Text style={styles.primaryText}>{repairAiBusy ? 'SCANNING…' : 'SCAN FOR BUGS & PREPARE AI PATCH'}</Text>
                   </TouchableOpacity>
                   {automaticRepairPlan ? (
                     <View style={styles.diagnosticCard}>
-                      <Text style={styles.healthName}>AUTOMATIC SCAN RESULT</Text>
+                      <Text style={styles.healthName}>CODE DIAGNOSTIC RESULTS</Text>
                       <Text style={styles.healthDetail}>Reviewed: {automaticRepairPlan.summary.findings_reviewed} · Repair candidates: {automaticRepairPlan.summary.repair_candidates} · Manual review: {automaticRepairPlan.summary.manual_review}</Text>
                       {automaticRepairPlan.items.map((item, index) => (
                         <View key={item.finding_id + index} style={styles.healthRow}>
