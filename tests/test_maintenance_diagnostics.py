@@ -29,7 +29,7 @@ class AutomatedDiagnosticTests(unittest.TestCase):
             root = Path(directory)
             source = root / "src" / "new_feature" / "module.py"
             source.parent.mkdir(parents=True)
-            source.write_text("def broken(:\\n", encoding="utf-8")
+            source.write_text("def broken(:\n", encoding="utf-8")
             with patch.object(diagnostics, "PROJECT_ROOT", root), patch.dict(
                 diagnostics.SOURCE_VALIDATION_PATHS, {}, clear=True
             ):
@@ -109,13 +109,13 @@ class AutomatedDiagnosticTests(unittest.TestCase):
             root = Path(directory)
             source = root / "src" / "service.py"
             source.parent.mkdir(parents=True)
-            source.write_text("VALUE = 1\\n", encoding="utf-8")
+            source.write_text("VALUE = 1\n", encoding="utf-8")
             protected = root / "src" / "local_owner_auth.py"
-            protected.write_text("VALUE = 1\\n", encoding="utf-8")
+            protected.write_text("VALUE = 1\n", encoding="utf-8")
             output = (
-                f'File "{source}", line 1, in run\\n'
-                f'File "{protected}", line 1, in verify\\n'
-                "Ran 2 tests in 0.01s\\n"
+                f'File "{source}", line 1, in run\n'
+                f'File "{protected}", line 1, in verify\n'
+                "Ran 2 tests in 0.01s\n"
             )
             run.return_value = subprocess.CompletedProcess(
                 args=diagnostics.CURATED_TEST_COMMAND, returncode=1,
