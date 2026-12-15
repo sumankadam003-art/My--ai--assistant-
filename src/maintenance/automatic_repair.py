@@ -21,6 +21,28 @@ _SAFE_SOURCE_PATHS = {
     "source.maintenance_diagnostics": "src/maintenance_diagnostics.py",
 }
 _REPAIRABLE_STATUSES = frozenset({"SOURCE_SYNTAX_ERROR", "SOURCE_UNREADABLE"})
+_PROTECTED_PATH_PARTS = frozenset({
+    "auth", "authorization", "security", "permission", "credential",
+    "credentials", "secret", "secrets", "token", "approval",
+})
+
+
+def _discovered_source_path(finding):
+    """Accept only scanner-tagged, project-relative Python source paths."""
+    if not str(finding.get("id", "")).startswith("source.discovered."):
+        return None
+    path = finding.get("source_path")
+    if not isinstance(path, str) or len(path) > 240 or "\\" in path:
+        return None
+    parts = path.split("/")
+    if (
+        len(parts) < 2 or parts[0] not in {"src", "tests"}
+        or any(part in {"", ".", ".."} or part.startswith(".") for part in parts)
+        or any(part.lower() in _PROTECTED_PATH_PARTS for part in parts)
+        or not path.endswith((".py", ".pyi"))
+    ):
+        return None
+    return path
 
 
 class AutomaticRepairPlanningError(ValueError):
@@ -51,6 +73,8 @@ class AutomaticRepairPlanner:
             if status in {"AVAILABLE", "ONLINE", "TESTS_PASSED", "SOURCE_VALID", "CLIENT_CONNECTED"}:
                 continue
             path = _SAFE_SOURCE_PATHS.get(finding_id)
+            if path is None:
+                path = _discovered_source_path(finding)
             if path and status in _REPAIRABLE_STATUSES and path not in seen and len(candidates) < 5:
                 seen.add(path)
                 candidates.append(path)
