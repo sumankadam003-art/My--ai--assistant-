@@ -1,7 +1,8 @@
 """Conservative automatic maintenance planning.
 
-Only exact, locally registered diagnostic IDs can select repair candidates.
-Planning is read-only and never contacts a model or changes project files.
+Only trusted diagnostic IDs and scanner-produced project-relative paths can
+select bounded repair candidates. Planning is read-only and never contacts a
+model or changes project files.
 """
 from __future__ import annotations
 
