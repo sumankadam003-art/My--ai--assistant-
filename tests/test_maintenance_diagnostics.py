@@ -21,6 +21,25 @@ class AutomatedDiagnosticTests(unittest.TestCase):
             self.assertEqual(findings[0]["status"], "SOURCE_VALID")
             self.assertFalse((root / "__pycache__").exists())
 
+    def test_source_validation_discovers_unlisted_python_modules(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "src" / "new_feature" / "module.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("def broken(:\\n", encoding="utf-8")
+            with patch.object(diagnostics, "PROJECT_ROOT", root), patch.dict(
+                diagnostics.SOURCE_VALIDATION_PATHS, {}, clear=True
+            ):
+                findings = diagnostics._source_validation_findings()
+            discovered = [item for item in findings if item.get("source_path") == "src/new_feature/module.py"]
+            self.assertEqual(len(discovered), 1)
+            self.assertTrue(discovered[0]["id"].startswith("source.discovered."))
+            self.assertEqual(discovered[0]["status"], "SOURCE_SYNTAX_ERROR")
+            self.assertNotIn("def broken", discovered[0]["evidence"])
+
     def test_source_validation_reports_syntax_error_without_source_text(self):
         import tempfile
         from pathlib import Path
