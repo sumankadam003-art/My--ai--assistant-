@@ -63,6 +63,8 @@ class AutomaticRepairRunner:
         """Remove only generated Python bytecode caches and report exact results."""
         started = self._clock()
         candidates = self._python_cache_files()
+        if len(candidates) > _MAX_CACHE_FILES:
+            raise AutomaticRepairRunError("Python cache count exceeds the automatic cleanup limit.")
         removed = []
         failures = []
         for path in candidates:
@@ -82,13 +84,14 @@ class AutomaticRepairRunner:
             except OSError:
                 pass
 
+        finished = self._clock()
         success = not failures
         return {
             "success": success,
             "runner": "automatic_safe_maintenance",
             "started_at": started,
-            "completed_at": self._clock(),
-            "duration_ms": max(0, round((self._clock() - started) * 1000)),
+            "completed_at": finished,
+            "duration_ms": max(0, round((finished - started) * 1000)),
             "actions": [{
                 "id": "python.bytecode_cache.cleanup",
                 "status": "COMPLETED" if success else "PARTIALLY_COMPLETED",
