@@ -271,3 +271,61 @@ export async function generateMaintenanceRepairPlan(accessToken: string): Promis
   }
   return data as MaintenanceRepairPlan;
 }
+
+export type AutomaticMaintenancePlan = {
+  success: true;
+  planner: 'automatic_conservative';
+  read_only: true;
+  provider_contacted: false;
+  source_shared: false;
+  files_modified: false;
+  automatic_execution: false;
+  items: { finding_id: string; status: string; state: string; source_path: string | null; next_step: string; automatic_execution: false }[];
+  candidate_files: string[];
+  summary: { findings_reviewed: number; repair_candidates: number; manual_review: number };
+};
+export type AutomaticMaintenancePreview = {
+  success: true;
+  preview_available: boolean;
+  plan: AutomaticMaintenancePlan;
+  preview?: MaintenanceAIRepairPreview;
+  message: string;
+};
+export async function prepareAutomaticMaintenanceRepair(accessToken: string): Promise<AutomaticMaintenancePreview> {
+  const data = await maintenanceRequest(accessToken, '/maintenance/repair/automatic/preview', 'POST', {});
+  if (data.plan?.read_only !== true || data.plan?.source_shared !== false ||
+      data.plan?.files_modified !== false || data.plan?.automatic_execution !== false) {
+    throw new Error('Automatic maintenance planner returned an unsafe or unsupported response.');
+  }
+  return data as AutomaticMaintenancePreview;
+}
+
+export type AutomaticMaintenanceRunResult = {
+  success: boolean;
+  diagnostics: { overall_status?: string; summary?: Record<string, number> };
+  repair_plan: AutomaticMaintenancePlan;
+  automatic_result: {
+    success: boolean;
+    runner: string;
+    summary: { actions_run: number; files_removed: number; directories_removed: number; failures: number };
+    actions: {
+      id: string; status: string; files_removed: number; directories_removed: number;
+      failed_files: string[]; removed_paths: string[]; automatic: boolean; risk: string; reason: string;
+    }[];
+    source_files_modified: false;
+    external_provider_contacted: false;
+    shell_commands_executed: false;
+  };
+  message: string;
+};
+
+export async function runAutomaticMaintenanceRepair(accessToken: string): Promise<AutomaticMaintenanceRunResult> {
+  const data = await maintenanceRequest(accessToken, '/maintenance/repair/automatic/run', 'POST', {});
+  if (data.automatic_result?.source_files_modified !== false ||
+      data.automatic_result?.external_provider_contacted !== false ||
+      data.automatic_result?.shell_commands_executed !== false) {
+    throw new Error('Automatic maintenance runner returned an unsafe or unsupported result.');
+  }
+  return data as AutomaticMaintenanceRunResult;
+}
+
