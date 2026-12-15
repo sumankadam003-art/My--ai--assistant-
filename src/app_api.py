@@ -32,7 +32,6 @@ try:
     from .maintenance.history import MaintenanceHistoryStore
     from .maintenance.repair_planner import RepairPlanner, RepairPlanningError
     from .maintenance.automatic_repair import AutomaticRepairPlanner, AutomaticRepairPlanningError
-    from .maintenance.automatic_repair_runner import AutomaticRepairRunner, AutomaticRepairRunError
     from .maintenance.openrouter_repair import OpenRouterRepairService, OpenRouterRepairError
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
@@ -63,7 +62,6 @@ except ImportError:
     from maintenance.history import MaintenanceHistoryStore
     from maintenance.repair_planner import RepairPlanner, RepairPlanningError
     from maintenance.automatic_repair import AutomaticRepairPlanner, AutomaticRepairPlanningError
-    from maintenance.automatic_repair_runner import AutomaticRepairRunner, AutomaticRepairRunError
     from maintenance.openrouter_repair import OpenRouterRepairService, OpenRouterRepairError
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
@@ -1007,49 +1005,6 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"success": False, "error": "Invalid diagnostics request"})
             except Exception:
                 self.send_json(503, {"success": False, "error": "Diagnostics could not be completed safely"})
-            return
-        if self.path == "/maintenance/repair/automatic/run":
-            owner = maintenance_sessions.verify(self.access_token())
-            if not owner:
-                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
-                return
-            try:
-                # A fresh read-only scan precedes the only no-approval action:
-                # removal of generated Python bytecode caches.
-                report = run_diagnostics()
-                plan = _maintenance_automatic_repair_planner.plan(report)
-                result = _maintenance_automatic_repair_runner.run()
-                status = "SAFE_AUTO_REPAIR_COMPLETED" if result["success"] else "SAFE_AUTO_REPAIR_PARTIAL"
-                removed = result["actions"][0].get("removed_paths", [])
-                _maintenance_history.append(owner["id"], {
-                    "proposal_id": "automatic-cache-cleanup",
-                    "risk_level": "low",
-                    "status": status,
-                    "affected_files": removed[:20],
-                    "detail": (
-                        "Automatic safe maintenance removed generated Python bytecode caches."
-                        if result["success"] else
-                        "Automatic safe maintenance completed with cache cleanup failures."
-                    ),
-                })
-                self.send_json(200, {
-                    "success": result["success"],
-                    "diagnostics": {
-                        "overall_status": report.get("overall_status"),
-                        "summary": report.get("summary", {}),
-                    },
-                    "repair_plan": plan,
-                    "automatic_result": result,
-                    "message": (
-                        "Safe automatic maintenance completed. Source code was not modified."
-                        if result["success"] else
-                        "Safe maintenance was only partially completed. Review the failed paths."
-                    ),
-                })
-            except (AutomaticRepairPlanningError, AutomaticRepairRunError, ValueError, TypeError):
-                self.send_json(400, {"success": False, "error": "Automatic maintenance could not complete safely"})
-            except Exception:
-                self.send_json(503, {"success": False, "error": "Automatic maintenance failed safely"})
             return
         if self.path == "/maintenance/repair/automatic/plan":
             owner = maintenance_sessions.verify(self.access_token())
