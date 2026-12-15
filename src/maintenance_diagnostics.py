@@ -29,6 +29,7 @@ CURATED_TEST_MODULES = (
     "tests.test_maintenance_approval",
     "tests.test_maintenance_repair_engine",
     "tests.test_maintenance_repair_executor",
+    "tests.test_maintenance_self_healing_workflow",
     "tests.test_maintenance_history",
 )
 CURATED_TEST_COMMAND = (
