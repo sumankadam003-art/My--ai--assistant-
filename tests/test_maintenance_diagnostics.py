@@ -100,6 +100,33 @@ class AutomatedDiagnosticTests(unittest.TestCase):
         self.assertEqual(finding["status"], "TESTS_FAILED")
         self.assertNotIn("secret-like", finding["evidence"])
 
+    @patch("maintenance_diagnostics.subprocess.run")
+    def test_failed_tests_return_only_safe_production_source_paths(self, run):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "src" / "service.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("VALUE = 1\\n", encoding="utf-8")
+            protected = root / "src" / "local_owner_auth.py"
+            protected.write_text("VALUE = 1\\n", encoding="utf-8")
+            output = (
+                f'File "{source}", line 1, in run\\n'
+                f'File "{protected}", line 1, in verify\\n'
+                "Ran 2 tests in 0.01s\\n"
+            )
+            run.return_value = subprocess.CompletedProcess(
+                args=diagnostics.CURATED_TEST_COMMAND, returncode=1,
+                stdout=output, stderr="private assertion text",
+            )
+            with patch.object(diagnostics, "PROJECT_ROOT", root):
+                finding = diagnostics._automated_test_finding()
+        self.assertEqual(finding["status"], "TESTS_FAILED")
+        self.assertEqual(finding["source_paths"], ["src/service.py"])
+        self.assertNotIn("private assertion text", str(finding))
+
     def test_mobile_handshake_reports_connectivity_without_claiming_accessibility(self):
         client = {"platform": "android", "app_version": "1.0.0"}
         with (
