@@ -85,6 +85,7 @@ def build_authorized_action_service(
     owner_auth=None,
     audit_path: str = "data/action_audit.jsonl",
     approval_ttl_seconds: int = 120,
+    approval_store=None,
 ):
     """Build the action service under Neha's fixed backend identity.
 
@@ -92,18 +93,25 @@ def build_authorized_action_service(
     the UI must obtain explicit confirmation before requesting approval.
     """
     config = os.environ if environ is None else environ
-    owner_user_id = (config.get("NEHA_ACTION_OWNER_ID") or config.get("NEHA_CLOUD_OWNER_ID") or config.get("NEHA_OWNER_USER_ID", ""))
-    if not isinstance(owner_user_id, str) or not owner_user_id.strip():
-        raise ActionServiceConfigurationError(
-            "Set NEHA_ACTION_OWNER_ID (or NEHA_CLOUD_OWNER_ID) for Neha's backend identity."
-        )
-
-    # owner_auth is retained only as a compatibility injection point for older tests.
     if owner_auth is not None:
-        owner_user_id = owner_auth.owner_id
-        verifier = owner_auth.verify_session
+        try:
+            owner_user_id = owner_auth.owner_id
+            verifier = owner_auth.verify_session
+        except Exception as exc:
+            raise ActionServiceConfigurationError(
+                "The injected owner authentication service is invalid."
+            ) from exc
     else:
+        owner_user_id = (
+            config.get("NEHA_ACTION_OWNER_ID")
+            or config.get("NEHA_CLOUD_OWNER_ID")
+            or config.get("NEHA_OWNER_USER_ID", "")
+        )
         verifier = session_verifier
+        if not isinstance(owner_user_id, str) or not owner_user_id.strip():
+            raise ActionServiceConfigurationError(
+                "Set NEHA_ACTION_OWNER_ID (or NEHA_CLOUD_OWNER_ID) for Neha's backend identity."
+            )
 
     policy = PermissionPolicy.from_environment(owner_user_id, config)
     owner_authorizer = OwnerAuthorizer(owner_user_id, verifier)
@@ -113,7 +121,7 @@ def build_authorized_action_service(
         permission_checker=policy.allows,
         audit_sink=audit_sink,
     )
-    approval_store = ApprovalStore(ttl_seconds=approval_ttl_seconds)
+    approval_store = approval_store or ApprovalStore(ttl_seconds=approval_ttl_seconds)
     return AuthorizedActionService(
         bridge,
         owner_authorizer=owner_authorizer,

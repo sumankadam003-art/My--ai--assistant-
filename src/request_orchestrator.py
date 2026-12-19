@@ -6,10 +6,14 @@ try:
     from .action_brain import ActionBrain, ActionPlanningError
     from .neha_gateway import NehaGateway
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
+    from .control_plane.reasoning import CentralReasoningEngine
+    from .control_plane.capabilities import UnifiedCapabilityRegistry
 except ImportError:
     from action_brain import ActionBrain, ActionPlanningError
     from neha_gateway import NehaGateway
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
+    from control_plane.reasoning import CentralReasoningEngine
+    from control_plane.capabilities import UnifiedCapabilityRegistry
 
 
 class RequestOrchestrator:
@@ -26,6 +30,19 @@ class RequestOrchestrator:
         # vision providers are injected by trusted application startup code.
         self.connector_runtime = connector_runtime or AppConnectorRuntime()
         self.screen_runtime = screen_runtime or ScreenUnderstandingRuntime()
+        # One live, read-only catalogue combines trusted built-ins and app
+        # connector declarations. Execution remains with their existing owners.
+        self.capability_registry = UnifiedCapabilityRegistry(
+            builtin_registry=getattr(self.action_brain, "registry", None),
+            connector_registry=self.connector_runtime.registry,
+        )
+        # Construct the reasoning layer only when chat routing is requested.
+        # This keeps connector-only use cases and lightweight integrations
+        # from requiring chat-capable gateway/planner objects at initialization.
+        self.reasoning_engine = None
+
+    def list_capabilities(self):
+        return self.capability_registry.list_capabilities()
 
     def list_connected_apps(self):
         return self.connector_runtime.apps()
@@ -63,68 +80,49 @@ class RequestOrchestrator:
         )
 
     def handle(self, message, history=None, user_id=None):
-        if not isinstance(message, str) or not message.strip():
-            raise ValueError("Message must be a non-empty string.")
-        if len(message) > 10_000:
-            raise ValueError("Message is too long.")
-        if history is None:
-            history = []
-        if not isinstance(history, list) or len(history) > 40:
-            raise ValueError("History must be a list of at most 40 messages.")
-
-        safe_history = [
-            {"role": item["role"], "content": item["content"]}
-            for item in history
-            if isinstance(item, dict)
-            and item.get("role") in ("user", "assistant")
-            and isinstance(item.get("content"), str)
-            and item["content"].strip()
-            and len(item["content"]) <= 10_000
-        ]
-
-        try:
-            plan = self.action_brain.plan(message.strip(), history=safe_history)
-        except ActionPlanningError:
-            # Do not silently reinterpret a failed action-planning request as chat.
-            return {
-                "route": "planning_error",
-                "reply": "I couldn't safely interpret that request. Please rephrase it.",
-                "plan": None,
-                "steps": [],
-            }
-
-        if plan["status"] == "not_action":
-            reply = self.gateway.ask(
-                message.strip(), history=safe_history, user_id=user_id
+        """Preserve the API contract while routing through the central planner."""
+        if self.reasoning_engine is None:
+            self.reasoning_engine = CentralReasoningEngine(
+                gateway=self.gateway, action_brain=self.action_brain,
             )
-            return {
-                "route": "conversation",
-                "reply": str(reply),
-                "plan": None,
+        result = self.reasoning_engine.reason(
+            message, history=history, user_id=user_id,
+        )
+        task = result.task
+        plan = None
+        if task.route == "action_plan":
+            plan = {
+                "status": "action",
+                "message": task.message,
+                "steps": [
+                    {
+                        "tool_id": step.tool_id,
+                        "legacy_action": step.legacy_action,
+                        "arguments": dict(step.arguments),
+                    }
+                    for step in task.steps
+                ],
+                "missing_fields": [],
+            }
+        elif task.route == "clarification":
+            plan = {
+                "status": "clarification",
+                "message": task.message,
                 "steps": [],
+                "missing_fields": list(task.missing_fields),
+            }
+        elif task.route == "unsupported":
+            plan = {
+                "status": "unsupported",
+                "message": task.message,
+                "steps": [],
+                "missing_fields": [],
             }
 
-        if plan["status"] == "unsupported":
-            return {
-                "route": "unsupported",
-                "reply": plan["message"],
-                "plan": plan,
-                "steps": [],
-            }
-
-        if plan["status"] == "clarification":
-            return {
-                "route": "clarification",
-                "reply": plan["message"],
-                "plan": plan,
-                "steps": [],
-            }
-
-        # Planning is deliberately separate from execution. No service, approval,
-        # or handler is called here; a later phase owns that transition.
         return {
-            "route": "action_plan",
-            "reply": plan["message"],
+            "route": task.route,
+            "reply": result.reply,
             "plan": plan,
-            "steps": plan["steps"],
+            "steps": plan["steps"] if plan and task.route == "action_plan" else [],
+            "task": task.to_dict(),
         }
