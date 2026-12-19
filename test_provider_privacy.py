@@ -20,7 +20,7 @@ class FakeResponse:
 
 
 class ProviderPrivacyTests(unittest.TestCase):
-    def test_gemini_discards_directly_supplied_history(self):
+    def test_gemini_includes_supplied_conversation_history(self):
         response = FakeResponse({
             "candidates": [{
                 "content": {"parts": [{"text": "Gemini answer"}]},
@@ -37,19 +37,18 @@ class ProviderPrivacyTests(unittest.TestCase):
 
         sent = json.loads(urlopen.call_args.args[0].data.decode("utf-8"))
         self.assertEqual(answer, "Gemini answer")
-        self.assertEqual(len(sent["contents"]), 1)
-        self.assertIn("CURRENT_MESSAGE", sent["contents"][0]["parts"][0]["text"])
-        self.assertNotIn("PRIVATE_HISTORY_MARKER", json.dumps(sent))
-        system_text = sent["messages"][0]["content"]
-        self.assertIn("Understand intent rather than literal wording", system_text)
-        self.assertIn("ask one focused clarification", system_text)
-        self.assertIn("state uncertainty", system_text)
+        self.assertEqual(len(sent["contents"]), 2)
+        self.assertIn("CURRENT_MESSAGE", sent["contents"][-1]["parts"][0]["text"])
+        self.assertIn("PRIVATE_HISTORY_MARKER", json.dumps(sent))
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], gemini_brain.PROVIDER_TIMEOUT_SECONDS)
         system_text = sent["systemInstruction"]["parts"][0]["text"]
         self.assertIn("Understand intent rather than literal wording", system_text)
         self.assertIn("ask one focused clarification", system_text)
         self.assertIn("state uncertainty", system_text)
+        self.assertIn("created and developed by your owner, Govind B. Kadam", system_text)
+        self.assertIn("did not create or own the Neha project", system_text)
 
-    def test_groq_discards_directly_supplied_history(self):
+    def test_groq_includes_supplied_conversation_history(self):
         response = FakeResponse({
             "choices": [{"message": {"content": "Groq answer"}}]
         })
@@ -63,9 +62,10 @@ class ProviderPrivacyTests(unittest.TestCase):
 
         sent = json.loads(urlopen.call_args.args[0].data.decode("utf-8"))
         self.assertEqual(answer, "Groq answer")
-        self.assertEqual(len(sent["messages"]), 2)
+        self.assertEqual(len(sent["messages"]), 3)
         self.assertIn("CURRENT_MESSAGE", sent["messages"][-1]["content"])
-        self.assertNotIn("PRIVATE_HISTORY_MARKER", json.dumps(sent))
+        self.assertIn("PRIVATE_HISTORY_MARKER", json.dumps(sent))
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], groq_brain.PROVIDER_TIMEOUT_SECONDS)
 
 
 if __name__ == "__main__":

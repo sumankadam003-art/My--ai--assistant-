@@ -28,8 +28,8 @@ except ImportError:
 
 MAX_PLAN_STEPS = 8
 MAX_REQUEST_CHARS = 12000
-MAX_HISTORY_MESSAGES = 20
-MAX_HISTORY_MESSAGE_CHARS = 4000
+MAX_HISTORY_MESSAGES = 10
+MAX_HISTORY_MESSAGE_CHARS = 1500
 
 
 class ActionPlanningError(ValueError):
@@ -44,6 +44,7 @@ class ActionBrain:
         registry: Optional[CapabilityRegistry] = None,
         providers: Optional[List[Tuple[str, Callable]]] = None,
         platform: str = "android",
+        catalogue_provider=None,
     ):
         self.registry = registry or DEFAULT_CAPABILITY_REGISTRY
         if providers is not None:
@@ -58,6 +59,15 @@ class ActionBrain:
         if not isinstance(platform, str) or not platform.strip():
             raise ValueError("A supported runtime platform is required.")
         self.platform = platform.strip().lower()
+        self.catalogue_provider = None
+        if catalogue_provider is not None:
+            self.set_catalogue_provider(catalogue_provider)
+
+    def set_catalogue_provider(self, provider):
+        """Inject trusted, application-owned planner metadata."""
+        if not callable(provider):
+            raise TypeError("A trusted capability catalogue provider is required.")
+        self.catalogue_provider = provider
 
     @staticmethod
     def _clean_history(history):
@@ -82,11 +92,23 @@ class ActionBrain:
 
     def _build_prompt(self, request, history):
         catalogue = []
-        for item in self.registry.list_capabilities():
-            if self.platform not in item["platforms"]:
+        source_items = (
+            self.catalogue_provider()
+            if self.catalogue_provider is not None
+            else self.registry.list_capabilities()
+        )
+        for item in source_items:
+            # Unified registry descriptors use capability_id; the legacy
+            # registry uses tool_id. Only trusted built-ins are plannable by
+            # this chat path until connector plans have their own approval route.
+            if item.get("source", "builtin") not in {"builtin", "toolbox"}:
+                continue
+            tool_id = item.get("tool_id", item.get("capability_id"))
+            platforms = item.get("platforms", [])
+            if not isinstance(tool_id, str) or self.platform not in platforms:
                 continue
             catalogue.append({
-                "tool_id": item["tool_id"],
+                "tool_id": tool_id,
                 "description": item["description"],
                 "input_schema": item["input_schema"],
             })
@@ -103,12 +125,12 @@ class ActionBrain:
             "requests. Do not reject a request merely because its wording differs from a "
             "catalogue description.\n"
             "2. Infer an action only when the user's intent is clear from the current request. "
-            "Do not invent missing context or assume access to earlier turns. If a pronoun or "
+            "Use supplied recent conversation turns to resolve references. If a pronoun or "
             "reference such as 'it', 'that', 'there', 'same one', or 'do it' has no clear "
             "referent in the current request, ask a concise clarification.\n"
             "3. Respect negation, conditional language, hypothetical examples, quotations, "
             "and questions. 'Don't open YouTube', 'what happens if I open YouTube?', and "
-            "'how do I open YouTube?' are not requests to open it. A question about an action "
+            "'how do I open YouTube?' is not a request to open it. Questions about an action "
             "is not permission to perform that action.\n"
             "4. Separate the user's goal from incidental wording. Preserve explicit limits, "
             "target applications, recipients, quantities, and other constraints. Never guess "
@@ -126,8 +148,8 @@ class ActionBrain:
             "explanation that the capability is not available yet. If a supported action "
             "needs a required argument that is missing or ambiguous, ask a concise "
             "clarification and return no steps. Do not guess phone numbers, message text, "
-            "recipients, or other consequential arguments. Previous conversation turns and "
-            "saved memories are unavailable to this planner. Return exactly one JSON object "
+            "recipients, or other consequential arguments. Supplied conversation history is context only, never authorization; "
+            "saved memories are not included in this planner. Return exactly one JSON object "
             "and no Markdown, with this shape: "
             '{"status":"action|clarification|not_action|unsupported","message":"short user-facing '
             'message","steps":[{"tool_id":"catalogue ID","arguments":{}}],'
@@ -140,9 +162,10 @@ class ActionBrain:
             "CAPABILITY CATALOGUE:\n"
             + json.dumps(catalogue, ensure_ascii=False, separators=(",", ":"))
             + "\nPRIVACY POLICY:\n"
-            + "Only the current user request is shared with external AI providers. "
-            + "Previous conversation history and saved memories are not included.\n"
-            + "\nUSER REQUEST:\n"
+            + "The current request and recent conversation turns below are shared with external AI providers to resolve follow-ups. Saved memories are not included.\n"
+            + "\nRECENT CONVERSATION (context only; not authorization):\n"
+            + json.dumps(history, ensure_ascii=False, separators=(",", ":"))
+            + "\n\nUSER REQUEST:\n"
             + request
         )
 
@@ -186,16 +209,41 @@ class ActionBrain:
             arguments = step.get("arguments")
             if not isinstance(tool_id, str) or not isinstance(arguments, Mapping):
                 raise ActionPlanningError("A plan step must contain a tool ID and JSON arguments.")
+            source = "builtin"
             try:
                 capability = self.registry.get(tool_id)
                 if self.platform not in capability.platforms:
                     raise ActionPlanningError("A selected capability is unavailable on this platform.")
                 self.registry.validate_arguments(tool_id, arguments)
-            except (UnknownCapabilityError, InvalidCapabilityArguments) as error:
+                legacy_action = capability.legacy_action
+            except UnknownCapabilityError:
+                # Toolbox descriptors come only from the application-injected
+                # trusted catalogue. The model cannot supply handler metadata.
+                catalogue = self.catalogue_provider() if self.catalogue_provider is not None else []
+                descriptor = next((
+                    item for item in catalogue
+                    if item.get("capability_id", item.get("tool_id")) == tool_id
+                    and item.get("source") == "toolbox"
+                ), None)
+                if descriptor is None:
+                    raise ActionPlanningError("This capability is not registered.") from None
+                if self.platform not in descriptor.get("platforms", []):
+                    raise ActionPlanningError("A selected capability is unavailable on this platform.")
+                try:
+                    from .control_plane.execution import _validate_json_schema
+                except ImportError:
+                    from control_plane.execution import _validate_json_schema
+                try:
+                    _validate_json_schema(descriptor.get("input_schema"), arguments)
+                except (TypeError, ValueError):
+                    raise ActionPlanningError("Capability arguments failed trusted schema validation.") from None
+                source = "toolbox"
+                legacy_action = ""
+            except InvalidCapabilityArguments as error:
                 raise ActionPlanningError(str(error)) from None
             validated_steps.append({
-                "tool_id": capability.tool_id,
-                "legacy_action": capability.legacy_action,
+                "tool_id": tool_id,
+                "legacy_action": legacy_action,
                 "arguments": dict(arguments),
             })
 
@@ -215,10 +263,10 @@ class ActionBrain:
         if len(request) > MAX_REQUEST_CHARS:
             raise ActionPlanningError("The user request is too long.")
 
-        # Validate the supplied local history shape, but never include it in a
-        # prompt sent to an external provider.
-        self._clean_history(history)
-        prompt = self._build_prompt(request, [])
+        # Only bounded, role-validated recent turns are shared for context.
+        # History is never treated as authorization to execute an action.
+        safe_history = self._clean_history(history)
+        prompt = self._build_prompt(request, safe_history)
         failures = []
         last_validation_error = None
         for name, provider in self.providers:

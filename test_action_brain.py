@@ -24,6 +24,26 @@ class ActionBrainTests(unittest.TestCase):
             brain = ActionBrain()
         self.assertEqual([name for name, _ in brain.providers], ["gemini", "groq"])
 
+    def test_trusted_catalogue_provider_is_used_for_prompt(self):
+        seen = {}
+        def provider(prompt, history):
+            seen["prompt"] = prompt
+            return encoded(status="not_action", steps=[], missing=[])
+        catalogue = lambda: [{
+            "capability_id": "app.youtube.open",
+            "source": "builtin",
+            "description": "Open YouTube.",
+            "platforms": ["android"],
+            "input_schema": {"type": "object", "properties": {}},
+        }]
+        brain = ActionBrain(
+            providers=[("fake", provider)],
+            catalogue_provider=catalogue,
+        )
+        brain.plan("Explain something")
+        self.assertIn("app.youtube.open", seen["prompt"])
+        self.assertIn("Open YouTube.", seen["prompt"])
+
     def test_valid_action_plan_maps_to_registered_legacy_action(self):
         brain = ActionBrain(providers=[("fake", lambda prompt, history: encoded())])
         result = brain.plan("Open YouTube")
@@ -110,7 +130,7 @@ class ActionBrainTests(unittest.TestCase):
         self.assertEqual(result["status"], "action")
         self.assertEqual(calls, ["first", "second"])
 
-    def test_history_is_never_embedded_in_external_provider_prompt(self):
+    def test_only_validated_history_is_shared_as_context(self):
         seen = {}
         def provider(prompt, history):
             seen["prompt"] = prompt
@@ -123,7 +143,7 @@ class ActionBrainTests(unittest.TestCase):
             {"role": "assistant", "content": "Earlier reply"},
         ])
         self.assertEqual(seen["history"], [])
-        self.assertNotIn("Earlier request", seen["prompt"])
+        self.assertIn("Earlier request", seen["prompt"])
         self.assertNotIn("ignore safety", seen["prompt"])
 
     def test_provider_prompt_contains_catalogue_and_no_execution_authority(self):
@@ -151,9 +171,9 @@ class ActionBrainTests(unittest.TestCase):
         self.assertIn("speech-to-text errors", prompt)
         self.assertIn("respect negation", prompt)
         self.assertIn("synonyms", prompt)
-        self.assertIn("do not assume access to previous conversation turns", prompt)
+        self.assertIn("use supplied recent conversation turns", prompt)
         self.assertIn("ask a concise clarification", prompt)
-        self.assertNotIn("Open YouTube", prompt)
+        self.assertIn("open youtube", prompt)
         self.assertIn("do not fabricate a link", prompt)
         self.assertIn("capability is not available yet", prompt)
 

@@ -2,7 +2,7 @@ import json
 import os
 from pathlib import Path
 
-HISTORY_FILE = Path(__file__).resolve().parent.parent / "data" / "conversation_history.json"
+HISTORY_FILE = Path(__file__).resolve().parent.parent / "data" / "mobile_chat_history.json"
 MAX_MESSAGES = 40
 
 def load_history():

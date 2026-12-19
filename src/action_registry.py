@@ -2,9 +2,11 @@
 try:
     from .actions import run_action
     from .plugin_manager import ActionPluginManager
+    from .action_engine import ActionResult
 except ImportError:
     from actions import run_action
     from plugin_manager import ActionPluginManager
+    from action_engine import ActionResult
 
 
 _ACTION_FAILURE_PREFIXES = (
@@ -84,9 +86,15 @@ def build_default_action_manager(*, mobile_url_launch=False):
     for name, (command, permission) in BUILTIN_ACTIONS.items():
         if name == "send_sms":
             def handler(recipient, message):
-                return "Owner-approved SMS details are ready for the Android SMS composer."
+                return ActionResult(
+                    None, "handoff_required",
+                    "SMS details are ready for review in Android's composer. The owner must press Send.",
+                )
         elif mobile_url_launch and name in MOBILE_ACTION_URLS:
-            handler = lambda: "Mobile launch authorized."
+            handler = lambda: ActionResult(
+                None, "handoff_required",
+                "The Android app launch must be completed by the mobile client.",
+            )
         else:
             handler = lambda command=command: _run_checked_action(command)
 

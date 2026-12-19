@@ -195,6 +195,27 @@ class CentralExecutionEngine:
                     "failed", "Capability arguments failed trusted schema validation.",
                     target, capability_id, owner_id,
                 )
+        elif source == "toolbox":
+            expected_target = descriptor.get("execution_target")
+            if target != expected_target:
+                return ExecutionOutcome(
+                    "unsupported", "Tool must execute through its declared trusted target.",
+                    target, capability_id, owner_id,
+                )
+            registry = getattr(self.authorization_service, "capability_registry", None)
+            validator = getattr(registry, "validate_toolbox_arguments", None)
+            if not callable(validator):
+                return ExecutionOutcome(
+                    "unsupported", "Trusted Toolbox argument validation is unavailable.",
+                    target, capability_id, owner_id,
+                )
+            try:
+                validator(capability_id, clean_arguments)
+            except Exception:
+                return ExecutionOutcome(
+                    "failed", "Toolbox arguments failed trusted schema validation.",
+                    target, capability_id, owner_id,
+                )
         else:
             return ExecutionOutcome(
                 "unsupported", "Capability source is not trusted for execution.",

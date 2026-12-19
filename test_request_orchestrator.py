@@ -12,6 +12,16 @@ class RequestOrchestratorTests(unittest.TestCase):
         self.brain = Mock()
         self.orchestrator = RequestOrchestrator(self.gateway, self.brain)
 
+    def test_action_planner_receives_unified_execution_safe_catalogue(self):
+        self.brain.set_catalogue_provider.assert_called_once()
+        provider = self.brain.set_catalogue_provider.call_args.args[0]
+        catalogue = provider()
+        self.assertTrue(catalogue)
+        self.assertTrue(all(item["source"] in {"builtin", "toolbox"} for item in catalogue))
+        self.assertTrue(any(item["capability_id"] == "app.youtube.open" for item in catalogue))
+        self.assertTrue(any(item["capability_id"] == "utility.calculator" for item in catalogue))
+        self.assertTrue(any(item["capability_id"] == "system.date_today" for item in catalogue))
+
     def test_normal_conversation_uses_gateway_and_passes_history_and_user(self):
         self.brain.plan.return_value = {
             "status": "not_action", "message": "Not an action",
@@ -24,6 +34,25 @@ class RequestOrchestratorTests(unittest.TestCase):
         self.gateway.ask.assert_called_once_with(
             "Explain gravity", history=history, user_id="owner-1"
         )
+
+    def test_context_selection_keeps_recent_and_relevant_older_messages(self):
+        self.brain.plan.return_value = {
+            "status": "not_action", "message": "Not an action",
+            "steps": [], "missing_fields": [],
+        }
+        history = [
+            {"role": "user", "content": "Neha project uses Supabase cloud memory."},
+            {"role": "assistant", "content": "Supabase stores selected Neha memories."},
+        ] + [
+            {"role": "user", "content": f"Unrelated recent topic {i}"}
+            for i in range(10)
+        ]
+        self.orchestrator.handle("How does Neha use Supabase memory?", history)
+        passed = self.gateway.ask.call_args.kwargs["history"]
+        text = " ".join(item["content"] for item in passed)
+        self.assertIn("Neha project uses Supabase", text)
+        self.assertIn("Unrelated recent topic 9", text)
+        self.assertLessEqual(len(passed), 10)
 
     def test_unsupported_action_returns_honest_message_without_gateway(self):
         self.brain.plan.return_value = {
@@ -57,12 +86,15 @@ class RequestOrchestratorTests(unittest.TestCase):
         self.assertEqual(result["steps"], steps)
         self.gateway.ask.assert_not_called()
 
-    def test_planning_error_does_not_fall_back_to_conversation(self):
+    def test_planner_outage_falls_back_to_chat_without_creating_an_action(self):
         self.brain.plan.side_effect = ActionPlanningError("provider failure")
-        result = self.orchestrator.handle("Open YouTube")
-        self.assertEqual(result["route"], "planning_error")
+        result = self.orchestrator.handle("Who created you?")
+        self.assertEqual(result["route"], "conversation_fallback")
+        self.assertEqual(result["reply"], "Conversation answer")
         self.assertEqual(result["steps"], [])
-        self.gateway.ask.assert_not_called()
+        self.gateway.ask.assert_called_once_with(
+            "Who created you?", history=[], user_id=None
+        )
 
     def test_rejects_empty_or_oversized_message(self):
         with self.assertRaises(ValueError):
