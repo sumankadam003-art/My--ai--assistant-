@@ -24,12 +24,12 @@ MAX_SOURCE_BYTES = 1_000_000
 CURATED_TEST_MODULES = (
     "tests.test_maintenance_repair_planner",
     "tests.test_maintenance_automatic_repair",
-    "tests.test_maintenance_automatic_repair_runner",
     "tests.test_openrouter_repair",
     "tests.test_maintenance_diagnostics",
     "tests.test_maintenance_approval",
     "tests.test_maintenance_repair_engine",
     "tests.test_maintenance_repair_executor",
+    "tests.test_maintenance_self_healing_workflow",
     "tests.test_maintenance_history",
 )
 CURATED_TEST_COMMAND = (
@@ -55,7 +55,7 @@ SOURCE_VALIDATION_PATHS = {
 }
 
 
-def _finding(check_id, category, status, evidence, probable_cause, next_step):
+def _finding(check_id, category, status, evidence, probable_cause, next_step, source_path=None, source_paths=None):
     severity = {
         "SOURCE_SYNTAX_ERROR": "high", "SOURCE_TOO_LARGE": "medium",
         "SOURCE_UNREADABLE": "medium", "SOURCE_PATH_REJECTED": "high",
@@ -76,6 +76,8 @@ def _finding(check_id, category, status, evidence, probable_cause, next_step):
         "evidence": evidence,
         "probable_cause": probable_cause,
         "next_step": next_step,
+        **({"source_path": source_path} if isinstance(source_path, str) else {}),
+        **({"source_paths": list(source_paths)} if isinstance(source_paths, (list, tuple)) else {}),
     }
 
 
@@ -142,9 +144,48 @@ def _service_finding(check_id, category, result):
 
 
 def _source_validation_findings():
-    """Compile a fixed allowlist of Python source files without writing bytecode."""
+    """Compile bounded Python source coverage without importing or writing bytecode."""
     findings = []
-    for component, relative_path in SOURCE_VALIDATION_PATHS.items():
+    targets = dict(SOURCE_VALIDATION_PATHS)
+    # Discover additional project Python modules and tests so syntax failures
+    # outside the original core allowlist can also become repair candidates.
+    discovered = 0
+    excluded = {".git", ".venv", "venv", "env", "node_modules", ".expo",
+                "__pycache__", ".neha_backups", "backups", "models", "data"}
+    for root_name in ("src", "tests"):
+        scan_root = PROJECT_ROOT / root_name
+        if not scan_root.is_dir() or scan_root.is_symlink():
+            continue
+        for candidate in sorted(scan_root.rglob("*.py")):
+            try:
+                relative = candidate.relative_to(PROJECT_ROOT).as_posix()
+                parts = Path(relative).parts
+                sensitive = ("auth", "security", "permission", "credential", "secret", "token", "approval")
+                if any(part in excluded or part.startswith(".") for part in parts):
+                    continue
+                if any(any(token in part.lower() for token in sensitive) for part in parts):
+                    continue
+                if candidate.is_symlink() or not candidate.is_file():
+                    continue
+                candidate.resolve(strict=True).relative_to(PROJECT_ROOT.resolve())
+            except (OSError, ValueError):
+                continue
+            if relative in targets.values():
+                continue
+            discovered += 1
+            if discovered > 70:
+                findings.append(_finding(
+                    "source.discovery_limit", "Source Validation", "SOURCE_SCAN_LIMIT",
+                    "Additional Python files were not scanned because the 70-file safety limit was reached.",
+                    "The project contains more source files than the bounded scanner will inspect.",
+                    "Narrow the source tree or review remaining files manually.",
+                ))
+                break
+            import hashlib
+            identity = hashlib.sha256(relative.encode("utf-8")).hexdigest()[:16]
+            targets["discovered." + identity] = relative
+
+    for component, relative_path in targets.items():
         path = (PROJECT_ROOT / relative_path).resolve()
         try:
             path.relative_to(PROJECT_ROOT.resolve())
@@ -183,6 +224,7 @@ def _source_validation_findings():
                 f"Python syntax validation failed near line {line}; source text was withheld.",
                 "The file contains a Python syntax error.",
                 "Review the indicated line locally before proposing a change.",
+                source_path=relative_path,
             ))
         except (OSError, UnicodeError, ValueError, TypeError):
             findings.append(_finding(
@@ -190,6 +232,7 @@ def _source_validation_findings():
                 "The source file could not be read or compiled safely.",
                 "File access or source encoding prevented validation.",
                 "Check the file locally; diagnostics did not modify it.",
+                source_path=relative_path,
             ))
     return findings
 
@@ -251,11 +294,36 @@ def _automated_test_finding():
         evidence = "The curated test command did not produce a recognizable unittest summary; detailed output was withheld."
     else:
         evidence = f"The curated maintenance regression suite failed ({count} tests run); detailed output was withheld."
+    # Extract only project-relative source paths from traceback frames. Never
+    # return assertion text, source lines, environment values or raw logs.
+    candidate_paths = []
+    for raw_path in re.findall(r'File "([^"]+)", line \d+', output):
+        try:
+            resolved = Path(raw_path).resolve(strict=True)
+            relative = resolved.relative_to(PROJECT_ROOT.resolve()).as_posix()
+            parts = relative.split("/")
+            if (
+                parts[0] != "src" or len(parts) < 2
+                or any(part in {"", ".", ".."} or part.startswith(".") for part in parts)
+                or any(any(token in part.lower() for token in (
+                    "auth", "security", "permission", "credential", "secret", "token", "approval"
+                )) for part in parts)
+                or not relative.endswith((".py", ".pyi"))
+                or not resolved.is_file()
+            ):
+                continue
+            if relative not in candidate_paths:
+                candidate_paths.append(relative)
+            if len(candidate_paths) >= 5:
+                break
+        except (OSError, ValueError):
+            continue
     return _finding(
         "tests.repair_planner", "Automated Tests", "TESTS_FAILED",
         evidence,
         "At least one assertion or test setup step failed in the curated suite.",
-        "Review the test failure locally before proposing or approving any repair.",
+        "Review the identified source frames and test failure before proposing or approving any repair.",
+        source_paths=candidate_paths,
     )
 
 

@@ -1,15 +1,17 @@
 """Conservative automatic maintenance planning.
 
-Only exact, locally registered diagnostic IDs can select repair candidates.
-Planning is read-only and never contacts a model or changes project files.
+Only trusted diagnostic IDs and scanner-produced project-relative paths can
+select bounded repair candidates. Planning is read-only and never contacts a
+model or changes project files.
 """
 from __future__ import annotations
 
 from typing import Mapping
 
 
-# Deliberately excludes auth, permissions, secrets, cloud memory, API routing,
-# execution, approval, database, deployment and other protected subsystems.
+# The fixed mappings and discovered-source validation deliberately exclude
+# authentication, permissions, secrets, cloud memory, API routing, execution,
+# approval, database, deployment and other protected subsystems.
 _SAFE_SOURCE_PATHS = {
     "source.chat_gateway": "src/neha_gateway.py",
     "source.request_orchestrator": "src/request_orchestrator.py",
@@ -21,6 +23,32 @@ _SAFE_SOURCE_PATHS = {
     "source.maintenance_diagnostics": "src/maintenance_diagnostics.py",
 }
 _REPAIRABLE_STATUSES = frozenset({"SOURCE_SYNTAX_ERROR", "SOURCE_UNREADABLE"})
+_PROTECTED_PATH_PARTS = frozenset({
+    "auth", "authorization", "security", "permission", "credential",
+    "credentials", "secret", "secrets", "token", "approval",
+})
+
+
+def _validated_source_path(path):
+    """Accept only project-relative Python source paths outside protected areas."""
+    if not isinstance(path, str) or len(path) > 240 or "\\" in path:
+        return None
+    parts = path.split("/")
+    if (
+        len(parts) < 2 or parts[0] not in {"src", "tests"}
+        or any(part in {"", ".", ".."} or part.startswith(".") for part in parts)
+        or any(any(token in part.lower() for token in _PROTECTED_PATH_PARTS) for part in parts)
+        or not path.endswith((".py", ".pyi"))
+    ):
+        return None
+    return path
+
+
+def _discovered_source_path(finding):
+    """Accept only scanner-tagged, project-relative Python source paths."""
+    if not str(finding.get("id", "")).startswith("source.discovered."):
+        return None
+    return _validated_source_path(finding.get("source_path"))
 
 
 class AutomaticRepairPlanningError(ValueError):
@@ -28,7 +56,7 @@ class AutomaticRepairPlanningError(ValueError):
 
 
 class AutomaticRepairPlanner:
-    """Map known diagnostic findings to tightly bounded repair candidates."""
+    """Map trusted syntax and failed-test diagnostics to bounded repair candidates."""
 
     def plan(self, report: Mapping) -> dict:
         if not isinstance(report, Mapping) or report.get("success") is not True:
@@ -50,7 +78,29 @@ class AutomaticRepairPlanner:
                 raise AutomaticRepairPlanningError("A finding is missing its identity or status.")
             if status in {"AVAILABLE", "ONLINE", "TESTS_PASSED", "SOURCE_VALID", "CLIENT_CONNECTED"}:
                 continue
+            # Failed curated tests may identify production source frames.
+            # Only paths under src/ are eligible; test files themselves are never
+            # rewritten merely because an assertion failed.
+            if finding_id == "tests.repair_planner" and status == "TESTS_FAILED":
+                for candidate_path in finding.get("source_paths", []):
+                    path = _validated_source_path(candidate_path)
+                    if path and path not in seen and len(candidates) < 5:
+                        seen.add(path)
+                        candidates.append(path)
+                        items.append({
+                            "finding_id": finding_id,
+                            "status": status,
+                            "state": "AI_REPAIR_CANDIDATE",
+                            "source_path": path,
+                            "next_step": "A failed curated test referenced this production source file. Review the exact patch and risk; no source is sent until explicit consent.",
+                            "automatic_execution": False,
+                        })
+                if any(item["finding_id"] == finding_id and item["state"] == "AI_REPAIR_CANDIDATE" for item in items):
+                    continue
+
             path = _SAFE_SOURCE_PATHS.get(finding_id)
+            if path is None:
+                path = _discovered_source_path(finding)
             if path and status in _REPAIRABLE_STATUSES and path not in seen and len(candidates) < 5:
                 seen.add(path)
                 candidates.append(path)

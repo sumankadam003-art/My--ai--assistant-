@@ -21,6 +21,25 @@ class AutomatedDiagnosticTests(unittest.TestCase):
             self.assertEqual(findings[0]["status"], "SOURCE_VALID")
             self.assertFalse((root / "__pycache__").exists())
 
+    def test_source_validation_discovers_unlisted_python_modules(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "src" / "new_feature" / "module.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("def broken(:\n", encoding="utf-8")
+            with patch.object(diagnostics, "PROJECT_ROOT", root), patch.dict(
+                diagnostics.SOURCE_VALIDATION_PATHS, {}, clear=True
+            ):
+                findings = diagnostics._source_validation_findings()
+            discovered = [item for item in findings if item.get("source_path") == "src/new_feature/module.py"]
+            self.assertEqual(len(discovered), 1)
+            self.assertTrue(discovered[0]["id"].startswith("source.discovered."))
+            self.assertEqual(discovered[0]["status"], "SOURCE_SYNTAX_ERROR")
+            self.assertNotIn("def broken", discovered[0]["evidence"])
+
     def test_source_validation_reports_syntax_error_without_source_text(self):
         import tempfile
         from pathlib import Path
@@ -80,6 +99,33 @@ class AutomatedDiagnosticTests(unittest.TestCase):
         finding = diagnostics._automated_test_finding()
         self.assertEqual(finding["status"], "TESTS_FAILED")
         self.assertNotIn("secret-like", finding["evidence"])
+
+    @patch("maintenance_diagnostics.subprocess.run")
+    def test_failed_tests_return_only_safe_production_source_paths(self, run):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "src" / "service.py"
+            source.parent.mkdir(parents=True)
+            source.write_text("VALUE = 1\n", encoding="utf-8")
+            protected = root / "src" / "local_owner_auth.py"
+            protected.write_text("VALUE = 1\n", encoding="utf-8")
+            output = (
+                f'File "{source}", line 1, in run\n'
+                f'File "{protected}", line 1, in verify\n'
+                "Ran 2 tests in 0.01s\n"
+            )
+            run.return_value = subprocess.CompletedProcess(
+                args=diagnostics.CURATED_TEST_COMMAND, returncode=1,
+                stdout=output, stderr="private assertion text",
+            )
+            with patch.object(diagnostics, "PROJECT_ROOT", root):
+                finding = diagnostics._automated_test_finding()
+        self.assertEqual(finding["status"], "TESTS_FAILED")
+        self.assertEqual(finding["source_paths"], ["src/service.py"])
+        self.assertNotIn("private assertion text", str(finding))
 
     def test_mobile_handshake_reports_connectivity_without_claiming_accessibility(self):
         client = {"platform": "android", "app_version": "1.0.0"}
