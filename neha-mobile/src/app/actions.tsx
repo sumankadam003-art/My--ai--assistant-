@@ -80,7 +80,7 @@ export default function ActionsScreen() {
 
       const expectedUrl = approvedUrls[action.name];
       if (
-        result.status === 'executed_unverified' &&
+        (result.status === 'handoff_required' || result.status === 'executed_unverified') &&
         action.name === 'send_sms' &&
         result.sms_payload &&
         result.sms_payload.recipient === actionArguments.recipient.replaceAll(' ', '').replaceAll('-', '').replaceAll('(', '').replaceAll(')', '') &&
@@ -98,7 +98,7 @@ export default function ActionsScreen() {
         return;
       }
       if (
-        result.status === 'executed_unverified' &&
+        (result.status === 'handoff_required' || result.status === 'executed_unverified') &&
         expectedUrl &&
         result.launch_url === expectedUrl
       ) {
@@ -107,9 +107,11 @@ export default function ActionsScreen() {
         return;
       }
 
-      const detail = result.status === 'executed_unverified'
-        ? `${result.message} The handler returned; the physical result was not independently verified.`
-        : result.message || result.status || 'No result was returned.';
+      const detail = result.status === 'handoff_required'
+        ? `${result.message} The mobile app must complete the handoff; the backend does not report it as finished.`
+        : result.status === 'executed_unverified'
+          ? `${result.message} The handler returned; the physical result was not independently verified.`
+          : result.message || result.status || 'No result was returned.';
       setMessage(`${action.description}: ${detail}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Action failed.');

@@ -24,6 +24,9 @@ try:
     from .control_plane.execution import CentralExecutionEngine
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
+    from .control_plane.task_store import PersistentPendingPlanStore
+    from .control_plane.execution_journal import PersistentExecutionJournal
+    from .toolbox.runtime import ToolboxRuntime
 except ImportError:
     from neha_gateway import NehaGateway
     from request_orchestrator import RequestOrchestrator
@@ -40,6 +43,9 @@ except ImportError:
     from control_plane.execution import CentralExecutionEngine
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
+    from control_plane.task_store import PersistentPendingPlanStore
+    from control_plane.execution_journal import PersistentExecutionJournal
+    from toolbox.runtime import ToolboxRuntime
 
 # Keep this API on loopback. Do not expose it to a LAN or public interface.
 HOST = os.getenv("NEHA_API_HOST", "127.0.0.1")
@@ -87,9 +93,13 @@ request_orchestrator = RequestOrchestrator(
         ),
     ),
 )
+_toolbox_runtime = ToolboxRuntime(request_orchestrator.toolbox_registry)
 _action_service = None
 _action_service_lock = threading.Lock()
-_pending_chat_plans = {}
+# Pending plans survive backend restarts, but expire against wall-clock time.
+# The store persists only validated plan metadata, never credentials or receipts.
+_pending_chat_plans = PersistentPendingPlanStore()
+_execution_journal = PersistentExecutionJournal()
 _pending_chat_plans_lock = threading.Lock()
 _PENDING_CHAT_PLAN_TTL_SECONDS = 120
 _central_approvals = ApprovalStore(ttl_seconds=120)
@@ -97,6 +107,28 @@ _central_authorization = None
 _central_authorization_auth = None
 _central_execution_engine = None
 _central_execution_engine_auth = None
+
+
+def _cancel_plan_journal(owner_id, plan):
+    """Record cancellation only for plan steps that are still pending."""
+    plan_id = plan.get("plan_id") if isinstance(plan, dict) else None
+    steps = plan.get("steps", []) if isinstance(plan, dict) else []
+    if not isinstance(plan_id, str) or not isinstance(steps, list):
+        return
+    for index, step in enumerate(steps):
+        action = (
+            step.get("action") or step.get("tool_id")
+            if isinstance(step, dict) else None
+        )
+        try:
+            _execution_journal.record(
+                owner_id, f"{plan_id}:{index}", "cancelled",
+                action=action if isinstance(action, str) else None,
+            )
+        except (ValueError, OSError):
+            # A task that already advanced is not rewritten as cancelled.
+            # A journal I/O failure must not trigger or repeat the action.
+            continue
 
 
 def get_central_authorization():
@@ -189,21 +221,77 @@ def _execute_builtin_action(*, descriptor, arguments, owner_id):
         }
 
     raw_status = payload.get("status")
-    status = "unverified" if raw_status == "executed_unverified" else "failed"
+    if raw_status == "handoff_required":
+        status = "handoff_required"
+    elif raw_status == "executed_unverified":
+        status = "unverified"
+    else:
+        status = "failed"
     data = {
         "action": action,
         "verification": payload.get("verification", "not_performed"),
         "request_id": payload.get("request_id"),
         "legacy_status": payload.get("status"),
     }
-    if status == "unverified" and action in MOBILE_ACTION_URLS:
+    if raw_status in {"handoff_required", "executed_unverified"} and action in MOBILE_ACTION_URLS:
         data["launch_url"] = MOBILE_ACTION_URLS[action]
-    if status == "unverified" and action == "send_sms":
+    if raw_status in {"handoff_required", "executed_unverified"} and action == "send_sms":
         data["sms_payload"] = clean_arguments
     return {
         "status": status,
         "message": payload.get("message") if isinstance(payload.get("message"), str) else "Action execution failed safely.",
         "data": data,
+    }
+
+
+def _execute_python(*, descriptor, arguments, owner_id):
+    """Route Python execution by trusted source metadata, never model handler data."""
+    if descriptor.get("source") == "toolbox":
+        try:
+            tool_id = descriptor.get("capability_id")
+            return _toolbox_runtime.execute(tool_id, dict(arguments))
+        except Exception:
+            return {
+                "status": "failed",
+                "message": "Toolbox handler failed safely.",
+                "data": {"verification": "not_performed"},
+            }
+    if descriptor.get("source") == "builtin":
+        return _execute_builtin_action(
+            descriptor=descriptor, arguments=arguments, owner_id=owner_id,
+        )
+    return {
+        "status": "unsupported",
+        "message": "Python execution source is not trusted.",
+        "data": {"verification": "not_performed"},
+    }
+
+
+def _execute_toolbox_request(token, tool_id, arguments):
+    """Execute an explicitly confirmed Toolbox step through central policy."""
+    descriptor = request_orchestrator.capability_registry.get(tool_id)
+    if descriptor.get("source") != "toolbox" or not _toolbox_runtime.supports(tool_id):
+        return {"success": False, "status": "action_unavailable", "tool_id": tool_id,
+                "message": "This Toolbox handler is not trusted or enabled."}
+    approval_token = None
+    if get_central_authorization()._requires_approval(descriptor):
+        approval = get_central_authorization().request_approval(
+            token, tool_id, arguments, owner_confirmed=True,
+        )
+        approval_token = approval["approval_token"]
+    outcome = get_execution_engine().execute(
+        token, tool_id, arguments,
+        target=descriptor.get("execution_target"),
+        approval_token=approval_token,
+    )
+    result = outcome.to_dict()
+    return {
+        "success": outcome.status == "completed",
+        "status": outcome.status,
+        "tool_id": tool_id,
+        "message": outcome.message,
+        "data": dict(outcome.data),
+        "verification": "verified" if outcome.status == "completed" else "not_performed",
     }
 
 
@@ -243,10 +331,13 @@ def _execute_builtin_action_request(token, action, arguments, approval_token):
     )
     result = outcome.to_dict()
     data = result.get("data", {})
-    if outcome.status == "unverified":
+    if outcome.status in {"unverified", "handoff_required"}:
         response = {
             "success": False,
-            "status": "executed_unverified",
+            "status": (
+                "handoff_required" if outcome.status == "handoff_required"
+                else "executed_unverified"
+            ),
             "action": data.get("action", action),
             "message": outcome.message,
             "verification": data.get("verification", "not_performed"),
@@ -278,7 +369,7 @@ def get_execution_engine():
             adapters={
                 "app_connector": _execute_app_connector,
                 "android": _execute_builtin_action,
-                "python": _execute_builtin_action,
+                "python": _execute_python,
             },
         )
         _central_execution_engine_auth = owner_auth
@@ -307,19 +398,41 @@ def _is_cancellation(message):
 
 
 def _validate_chat_plan(service, steps):
-    """Validate every proposed step before any step is executed."""
+    """Validate every proposed step against its trusted source before execution."""
     if not isinstance(steps, list) or not 1 <= len(steps) <= 8:
         raise ValueError("The proposed action plan is invalid.")
     validated = []
     for step in steps:
         if not isinstance(step, dict):
             raise ValueError("The proposed action plan is invalid.")
-        action = step.get("legacy_action", step.get("action"))
         arguments = step.get("arguments", {})
+        tool_id = step.get("tool_id")
+        if isinstance(tool_id, str) and tool_id:
+            try:
+                descriptor = request_orchestrator.capability_registry.get(tool_id)
+            except KeyError:
+                raise ValueError("The proposed capability is not registered.") from None
+            if descriptor.get("source") == "toolbox":
+                if not _toolbox_runtime.supports(tool_id):
+                    raise ValueError("This Toolbox handler is not trusted or enabled.")
+                request_orchestrator.capability_registry.validate_toolbox_arguments(
+                    tool_id, arguments,
+                )
+                validated.append({
+                    "tool_id": tool_id,
+                    "target": descriptor.get("execution_target"),
+                    "arguments": dict(arguments),
+                    "source": "toolbox",
+                })
+                continue
+        action = step.get("legacy_action", step.get("action"))
         service._find_action(action)
         clean_arguments = service._validate_arguments(action, arguments)
-        validated.append({"action": action, "arguments": clean_arguments})
-    if len(validated) > 1 and any(item["action"] == "send_sms" for item in validated):
+        item = {"action": action, "arguments": clean_arguments}
+        if isinstance(tool_id, str) and tool_id:
+            item["tool_id"] = tool_id
+        validated.append(item)
+    if len(validated) > 1 and any(item.get("action") == "send_sms" for item in validated):
         raise ValueError("SMS composer handoff must be a separate, single-step request.")
     return validated
 
@@ -410,6 +523,36 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 "cloud_memory_configured": is_cloud_memory_configured(),
             })
             return
+        if self.path == "/execution/history":
+            try:
+                owner = owner_auth.verify_session(self.access_token())
+                events = _execution_journal.list_for_owner(owner["id"])
+                self.send_json(200, {"success": True, "events": events})
+            except AuthorizationError:
+                self.send_json(401, {"success": False, "error": "Login required"})
+            except Exception:
+                self.send_json(500, {"success": False, "error": "Execution history could not be loaded"})
+            return
+        if self.path == "/capabilities":
+            try:
+                if not owner_auth.verify_session(self.access_token()):
+                    self.send_json(401, {"success": False, "error": "Login required"})
+                    return
+                capabilities = request_orchestrator.list_capabilities()
+                if not isinstance(capabilities, list):
+                    raise ValueError("Capability catalogue returned an invalid result.")
+                self.send_json(200, {
+                    "success": True,
+                    "capabilities": capabilities,
+                    "count": len(capabilities),
+                    "sources": {
+                        "builtin": sum(1 for item in capabilities if item.get("source") == "builtin"),
+                        "app_connector": sum(1 for item in capabilities if item.get("source") == "app_connector"),
+                    },
+                })
+            except Exception:
+                self.send_json(500, {"success": False, "error": "Could not list capabilities"})
+            return
         if self.path == "/connectors":
             try:
                 if not owner_auth.verify_session(self.access_token()):
@@ -465,10 +608,10 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             self.send_json(200 if revoked else 401, {"success": bool(revoked)})
             return
         allowed = (
-            "/chat", "/chat/approve", "/chat/cancel", "/chat/history", "/memory/save", "/memory/load",
+            "/chat", "/chat/approve", "/chat/cancel", "/chat/history", "/chat/compact", "/memory/save", "/memory/load",
             "/actions/approve", "/actions/execute",
             "/connectors/connect", "/connectors/disconnect",
-            "/connectors/approve", "/connectors/execute", "/screen/analyse",
+            "/connectors/approve", "/connectors/execute", "/screen/analyse", "/execution/feedback",
         )
         if self.path not in allowed:
             self.send_json(404, {"error": "Not found"})
@@ -594,6 +737,41 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if self.path == "/execution/feedback":
+            task_id = payload.get("task_id")
+            outcome = payload.get("outcome")
+            feedback_states = {
+                "opened": ("handoff_opened", "unverified"),
+                "submitted": ("submitted_unverified", "unverified"),
+                "cancelled": ("cancelled", "not_performed"),
+                "failed": ("failed", "not_performed"),
+                "uncertain": ("uncertain", "unverified"),
+            }
+            if not isinstance(task_id, str) or not task_id or len(task_id) > 200 or not isinstance(outcome, str) or outcome not in feedback_states:
+                self.send_json(400, {"success": False, "error": "A valid task_id and supported outcome are required"})
+                return
+            try:
+                status, verification = feedback_states[outcome]
+                event = _execution_journal.record(
+                    owner_auth.verify_session(token)["id"], task_id, status,
+                    verification=verification,
+                )
+                self.send_json(200, {
+                    "success": True, "event": event,
+                    "message": (
+                        "Android reported that the handoff was submitted; delivery is not verified."
+                        if outcome == "submitted" else
+                        "Android feedback recorded. Opening an app is not proof that the requested task completed."
+                        if outcome == "opened" else
+                        "Android feedback recorded."
+                    ),
+                })
+            except ValueError:
+                self.send_json(409, {"success": False, "error": "Feedback does not match an active handoff or task state"})
+            except Exception:
+                self.send_json(500, {"success": False, "error": "Execution feedback could not be recorded"})
+            return
+
         if self.path == "/chat/approve":
             plan_id = payload.get("plan_id")
             if payload.get("owner_confirmed") is not True or not isinstance(plan_id, str):
@@ -603,8 +781,12 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
             owner_id = owner["id"]
             with _pending_chat_plans_lock:
                 stored = _pending_chat_plans.get(owner_id)
-                if not stored or stored.get("plan_id") != plan_id or stored["expires_at"] <= time.monotonic():
-                    _pending_chat_plans.pop(owner_id, None)
+                if not stored or stored.get("plan_id") != plan_id:
+                    self.send_json(409, {"success": False, "error": "This action plan is no longer pending"})
+                    return
+                if stored["expires_at"] <= time.time():
+                    expired_plan = _pending_chat_plans.pop(owner_id)
+                    _cancel_plan_journal(owner_id, expired_plan)
                     self.send_json(409, {"success": False, "error": "This action plan expired or is no longer pending"})
                     return
                 pending_plan = _pending_chat_plans.pop(owner_id)
@@ -612,43 +794,102 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 service = get_action_service()
                 steps = _validate_chat_plan(service, pending_plan["steps"])
                 results = []
-                for step in steps:
+                for index, step in enumerate(steps):
+                    task_id = f"{plan_id}:{index}"
+                    action_label = step.get("action") or step.get("tool_id") or "unknown_tool"
+                    _execution_journal.record(owner_id, task_id, "approved", action=action_label)
+                    _execution_journal.record(owner_id, task_id, "started", action=action_label)
                     try:
-                        approval = _request_builtin_approval(
-                            token, step["action"], step["arguments"],
-                        )
-                        result = _execute_builtin_action_request(
-                            token, step["action"], step["arguments"],
-                            approval["approval_token"],
-                        )
+                        if step.get("source") == "toolbox":
+                            result = _execute_toolbox_request(
+                                token, step["tool_id"], step["arguments"],
+                            )
+                        else:
+                            approval = _request_builtin_approval(
+                                token, step["action"], step["arguments"],
+                            )
+                            result = _execute_builtin_action_request(
+                                token, step["action"], step["arguments"],
+                                approval["approval_token"],
+                            )
                         if not isinstance(result, dict):
                             result = {"status": "execution_failed", "message": "Action returned an invalid result"}
                     except AuthorizationError:
                         result = {"status": "authorization_failed", "message": "Owner authorization expired during the plan"}
                     except Exception:
                         result = {"status": "execution_failed", "message": "This step failed safely"}
-                    if result.get("status") == "executed_unverified":
-                        if step["action"] in MOBILE_ACTION_URLS:
+                    if result.get("status") in {"executed_unverified", "handoff_required"}:
+                        if step.get("action") in MOBILE_ACTION_URLS:
                             result["launch_url"] = MOBILE_ACTION_URLS[step["action"]]
-                        if step["action"] == "send_sms":
+                        if step.get("action") == "send_sms":
                             result["sms_payload"] = step["arguments"]
+                    result["task_id"] = task_id
                     results.append(result)
-                    if result.get("status") != "executed_unverified":
+                    status = result.get("status")
+                    if status == "handoff_required":
+                        journal_status, verification = "handoff", "unverified"
+                    elif status == "executed_unverified":
+                        journal_status, verification = "uncertain", "unverified"
+                    elif status in {"completed", "verified"}:
+                        journal_status, verification = "verified", "verified"
+                    else:
+                        journal_status, verification = "failed", "not_performed"
+                    _execution_journal.record(
+                        owner_id, task_id, journal_status,
+                        action=action_label, verification=verification,
+                    )
+                    # A handoff requires the user/device to complete a separate
+                    # step; do not continue a multi-step plan past that boundary.
+                    if step.get("source") == "toolbox" and result.get("status") == "completed":
+                        continue
+                    if result.get("status") not in {"executed_unverified", "handoff_required"}:
                         break
-                completed = sum(1 for item in results if item.get("status") == "executed_unverified")
+                    if result.get("status") == "handoff_required":
+                        break
+                attempted = sum(
+                    1 for item in results
+                    if item.get("status") in {"executed_unverified", "handoff_required"}
+                )
+                unverified = sum(
+                    1 for item in results if item.get("status") == "executed_unverified"
+                )
+                handoffs = sum(
+                    1 for item in results if item.get("status") == "handoff_required"
+                )
+                toolbox_only = bool(steps) and all(step.get("source") == "toolbox" for step in steps)
+                toolbox_completed = sum(1 for item in results if item.get("status") == "completed")
+                all_toolbox_completed = toolbox_only and len(results) == len(steps) and toolbox_completed == len(steps)
                 response = {
-                    "success": completed == len(steps),
+                    # Android actions are not considered completed by the
+                    # backend merely because a command or handoff was issued.
+                    "success": all_toolbox_completed,
+                    "status": "completed" if all_toolbox_completed else (
+                        "handoff_required" if handoffs else (
+                            "unverified" if unverified else "failed"
+                        )
+                    ),
                     "action_results": results,
-                    "completed_steps": completed,
+                    "completed_steps": toolbox_completed if toolbox_only else 0,
+                    "attempted_steps": attempted,
+                    "unverified_steps": unverified,
+                    "handoff_steps": handoffs,
                     "total_steps": len(steps),
                 }
-                if len(results) == 1 and results[0].get("sms_payload"):
+                if all_toolbox_completed:
+                    response["reply"] = results[0].get("message", "Tool completed successfully.")
+                    response["tool_results"] = [
+                        {"tool_id": step["tool_id"], "data": result.get("data", {})}
+                        for step, result in zip(steps, results)
+                    ]
+                elif len(results) == 1 and results[0].get("sms_payload"):
                     response["sms_payload"] = results[0]["sms_payload"]
-                    response["reply"] = "The SMS details are ready. Review them in Android's SMS composer and press Send yourself."
-                elif completed == len(steps):
-                    response["reply"] = "The approved action plan finished. Android could not independently verify every physical result."
+                    response["reply"] = "The SMS details are ready for review in Android's SMS composer. Press Send yourself to send it."
+                elif handoffs:
+                    response["reply"] = "Neha prepared a device handoff. The mobile app must complete it; no action is being reported as finished yet."
+                elif unverified == len(steps):
+                    response["reply"] = "The actions were attempted, but Android could not independently verify their results."
                 else:
-                    response["reply"] = "The plan stopped after a step failed. Earlier completed steps may not be reversible."
+                    response["reply"] = "The plan stopped after a step failed. Earlier attempted steps may not be reversible."
                 response["launch_urls"] = [item["launch_url"] for item in results if item.get("launch_url")]
                 self.send_json(200, response)
             except AuthorizationError:
@@ -673,8 +914,29 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 if not stored or stored.get("plan_id") != plan_id:
                     self.send_json(409, {"success": False, "cancelled": False, "error": "This action plan is no longer pending"})
                     return
-                _pending_chat_plans.pop(owner_id, None)
+                cancelled_plan = _pending_chat_plans.pop(owner_id, None)
+            _cancel_plan_journal(owner_id, cancelled_plan)
             self.send_json(200, {"success": True, "cancelled": True})
+            return
+
+        if self.path == "/chat/compact":
+            messages = payload.get("messages")
+            if not isinstance(messages, list) or not 1 <= len(messages) <= 25:
+                self.send_json(400, {"success": False, "error": "A batch of 1–25 messages is required"})
+                return
+            owner = owner_auth.verify_session(token)
+            memory_owner = NEHA_CLOUD_OWNER_ID
+            if not memory_owner or owner.get("id") != owner_auth.owner_id:
+                self.send_json(503, {"success": False, "error": "Persistent memory is not configured"})
+                return
+            result = gateway.extract_and_save_memories(messages, memory_owner)
+            if not result.get("success"):
+                self.send_json(503, {"success": False, "error": "Memory extraction or saving failed; chat was preserved"})
+                return
+            if not chat_history.save_history([]):
+                self.send_json(500, {"success": False, "error": "Memories saved, but chat history could not be cleared"})
+                return
+            self.send_json(200, {"success": True, "saved": result.get("saved", 0), "cleared": True})
             return
 
         if self.path == "/chat/history":
@@ -788,21 +1050,36 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     if isinstance(item, dict) and item.get("enabled") is True
                 }
                 validated = _validate_chat_plan(service, routed.get("steps", []))
-                if any(step["action"] not in available for step in validated):
+                if any(
+                    step.get("source") != "toolbox" and step.get("action") not in available
+                    for step in validated
+                ):
                     self.send_json(400, {"reply": "That action is not currently enabled.", "route": "planning_error"})
                     return
                 plan_id = secrets.token_urlsafe(24)
+                # Establish every task in the journal before making the plan
+                # visible as pending. Approval can then only advance a task
+                # from the required initial "planned" state.
+                for index, step in enumerate(validated):
+                    _execution_journal.record(
+                        owner_id, f"{plan_id}:{index}", "planned",
+                        action=step.get("action") or step.get("tool_id") or "unknown_tool",
+                    )
                 with _pending_chat_plans_lock:
                     _pending_chat_plans[owner_id] = {
                         "plan_id": plan_id,
                         "steps": validated,
-                        "expires_at": time.monotonic() + _PENDING_CHAT_PLAN_TTL_SECONDS,
+                        "expires_at": time.time() + _PENDING_CHAT_PLAN_TTL_SECONDS,
                     }
                 response_data["pending_plan"] = {
                     "plan_id": plan_id,
                     "expires_in_seconds": _PENDING_CHAT_PLAN_TTL_SECONDS,
                     "steps": [
-                        {"action": step["action"], "arguments": step["arguments"]}
+                        {
+                            "action": step.get("action") or step.get("tool_id"),
+                            "tool_id": step.get("tool_id"),
+                            "arguments": step["arguments"],
+                        }
                         for step in validated
                     ],
                 }

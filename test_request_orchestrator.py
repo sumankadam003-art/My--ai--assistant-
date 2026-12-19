@@ -12,6 +12,16 @@ class RequestOrchestratorTests(unittest.TestCase):
         self.brain = Mock()
         self.orchestrator = RequestOrchestrator(self.gateway, self.brain)
 
+    def test_action_planner_receives_unified_execution_safe_catalogue(self):
+        self.brain.set_catalogue_provider.assert_called_once()
+        provider = self.brain.set_catalogue_provider.call_args.args[0]
+        catalogue = provider()
+        self.assertTrue(catalogue)
+        self.assertTrue(all(item["source"] in {"builtin", "toolbox"} for item in catalogue))
+        self.assertTrue(any(item["capability_id"] == "app.youtube.open" for item in catalogue))
+        self.assertTrue(any(item["capability_id"] == "utility.calculator" for item in catalogue))
+        self.assertTrue(any(item["capability_id"] == "system.date_today" for item in catalogue))
+
     def test_normal_conversation_uses_gateway_and_passes_history_and_user(self):
         self.brain.plan.return_value = {
             "status": "not_action", "message": "Not an action",

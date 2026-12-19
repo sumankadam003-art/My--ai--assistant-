@@ -41,6 +41,7 @@ export default function HomeScreen() {
   const [loginError, setLoginError] = useState('');
   const [pendingMessage, setPendingMessage] = useState('');
   const chatScrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const compactionBusy = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -117,6 +118,87 @@ export default function HomeScreen() {
     }, 400);
     return () => clearTimeout(timer);
   }, [messages, historyReady]);
+  useEffect(() => {
+    if (!historyReady || messages.length < 26 || compactionBusy.current) return;
+    const batch = messages.filter(item => item.id !== 'welcome').slice(0, 25);
+    if (batch.length < 25) return;
+    compactionBusy.current = true;
+    const compact = async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) return;
+        const response = await fetch(API_URL + '/chat/compact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ messages: batch.map(item => ({
+            role: item.from === 'user' ? 'user' : 'assistant', content: item.text,
+          })) }),
+        });
+        const data = await response.json();
+        if (!response.ok || data.success !== true) return;
+        setMessages([{
+          id: 'welcome',
+          text: "I've reviewed our recent conversation and saved any useful long-term memories. Let's continue.",
+          from: 'neha',
+        }]);
+      } catch {
+        // Keep the conversation intact; a later message change retries compaction.
+      } finally {
+        compactionBusy.current = false;
+      }
+    };
+    void compact();
+  }, [messages, historyReady]);
+
+  async function clearAllChat() {
+    Alert.alert(
+      'Reset all chat?',
+      'This permanently clears the active conversation from this device and saved chat history. Saved long-term memories will not be deleted.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset chat',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              try {
+                const token = await getAccessToken();
+                if (!token) throw new Error('Sign in again before resetting chat.');
+                const response = await fetch(API_URL + '/chat/history', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+                  body: JSON.stringify({ history: [] }),
+                });
+                if (!response.ok) throw new Error('The server could not clear saved chat history.');
+                setMessages([{
+                  id: 'welcome',
+                  text: "Hello! I'm Neha. My systems are online. What shall we work on today?",
+                  from: 'neha',
+                }]);
+                setInput('');
+                Alert.alert('Chat reset', 'Chat history cleared. Saved long-term memories are unchanged.');
+              } catch (error) {
+                Alert.alert('Reset failed', error instanceof Error ? error.message : 'Chat history was not cleared.');
+              }
+            })();
+          },
+        },
+      ],
+    );
+  }
+
+  async function reportExecutionFeedback(token: string, taskId: string, outcome: 'opened' | 'submitted' | 'cancelled' | 'failed' | 'uncertain') {
+    try {
+      await fetch(`${API_URL}/execution/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ task_id: taskId, outcome }),
+      });
+    } catch {
+      // The journal will retain the last known state; it must not trigger a retry.
+    }
+  }
+
   async function approveChatPlan(planId: string) {
     const token = await getAccessToken();
     if (!token) {
@@ -136,18 +218,32 @@ export default function HomeScreen() {
         throw new Error('Your owner session expired. Sign in again.');
       }
       if (!response.ok) throw new Error(data.error || 'The approved plan could not be completed.');
+      const actionResults: Array<{ task_id?: string; status?: string; action?: string; launch_url?: string }> = Array.isArray(data.action_results) ? data.action_results : [];
       if (data.sms_payload && typeof data.sms_payload.recipient === 'string' && typeof data.sms_payload.message === 'string') {
         const available = await SMS.isAvailableAsync();
         if (!available) throw new Error('No SMS app is available on this device.');
         const smsResult = await SMS.sendSMSAsync([data.sms_payload.recipient], data.sms_payload.message);
+        const smsTask = actionResults.find(item => item.action === 'send_sms' && typeof item.task_id === 'string');
+        if (smsTask?.task_id) {
+          await reportExecutionFeedback(token, smsTask.task_id, smsResult.result === 'cancelled' ? 'cancelled' : 'submitted');
+        }
         const smsNotice = smsResult.result === 'cancelled'
           ? 'SMS composer was cancelled. No message was sent from this flow.'
-          : 'SMS composer opened. Review the recipient and message, then press Send yourself. Neha cannot verify delivery.';
+          : 'Android reported the SMS handoff as submitted. Neha cannot verify delivery.';
         setMessages(old => [...old, { id: String(Date.now()) + '-sms-result', text: smsNotice, from: 'neha' }]);
       }
       if (Array.isArray(data.launch_urls)) {
         for (const url of data.launch_urls) {
-          if (typeof url === 'string') await Linking.openURL(url);
+          if (typeof url !== 'string') continue;
+          try {
+            await Linking.openURL(url);
+            const task = actionResults.find(item => item.launch_url === url && typeof item.task_id === 'string');
+            if (task?.task_id) await reportExecutionFeedback(token, task.task_id, 'opened');
+          } catch {
+            const task = actionResults.find(item => item.launch_url === url && typeof item.task_id === 'string');
+            if (task?.task_id) await reportExecutionFeedback(token, task.task_id, 'failed');
+            setMessages(old => [...old, { id: String(Date.now()) + '-launch-error', text: 'Android could not open the requested app link. The action remains incomplete.', from: 'neha' }]);
+          }
         }
       }
       setMessages(old => [...old, { id: String(Date.now()) + '-plan-result', text: String(data.reply || 'Action plan finished.'), from: 'neha' }]);
@@ -322,6 +418,12 @@ export default function HomeScreen() {
             <Text style={s.name}>NEHA</Text>
             <Text style={s.status}>{mode}  •  CYBERNETIC CORE</Text>
           </View>
+          <TouchableOpacity
+            style={[s.headerBtn, { width: 64, marginRight: 8 }]}
+            onPress={clearAllChat}
+          >
+            <Text style={[s.headerBtnText, { fontSize: 10, letterSpacing: 0.5 }]}>RESET</Text>
+          </TouchableOpacity>
           <TouchableOpacity
             style={s.headerBtn}
             onPress={() => setSettingsVisible(true)}

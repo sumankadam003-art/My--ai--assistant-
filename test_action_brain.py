@@ -24,6 +24,26 @@ class ActionBrainTests(unittest.TestCase):
             brain = ActionBrain()
         self.assertEqual([name for name, _ in brain.providers], ["gemini", "groq"])
 
+    def test_trusted_catalogue_provider_is_used_for_prompt(self):
+        seen = {}
+        def provider(prompt, history):
+            seen["prompt"] = prompt
+            return encoded(status="not_action", steps=[], missing=[])
+        catalogue = lambda: [{
+            "capability_id": "app.youtube.open",
+            "source": "builtin",
+            "description": "Open YouTube.",
+            "platforms": ["android"],
+            "input_schema": {"type": "object", "properties": {}},
+        }]
+        brain = ActionBrain(
+            providers=[("fake", provider)],
+            catalogue_provider=catalogue,
+        )
+        brain.plan("Explain something")
+        self.assertIn("app.youtube.open", seen["prompt"])
+        self.assertIn("Open YouTube.", seen["prompt"])
+
     def test_valid_action_plan_maps_to_registered_legacy_action(self):
         brain = ActionBrain(providers=[("fake", lambda prompt, history: encoded())])
         result = brain.plan("Open YouTube")
