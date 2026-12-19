@@ -68,6 +68,27 @@ class LocalOwnerAuthTests(unittest.TestCase):
                 challenge["challenge_id"], str(challenge["challenge"] + 2003)
             ))
 
+    def test_challenge_login_session_expires_at_configured_ttl(self):
+        import os
+        from unittest.mock import patch
+
+        self.auth.setup("govind-owner", "correct horse battery staple")
+        with patch.dict(os.environ, {"NEHA_LOGIN_OFFSET": "2003"}):
+            challenge = self.auth.create_challenge()
+            with patch("src.local_owner_auth.time.time", return_value=1000.0):
+                result = self.auth.login_challenge(
+                    challenge["challenge_id"],
+                    str(challenge["challenge"] + 2003),
+                )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["expires_in"], 3600)
+        self.assertEqual(result["expires_at"], 4600.0)
+        with patch("src.local_owner_auth.time.time", return_value=4599.0):
+            self.assertTrue(self.auth.verify_session(result["access_token"]))
+        with patch("src.local_owner_auth.time.time", return_value=4600.0):
+            self.assertIsNone(self.auth.verify_session(result["access_token"]))
+
     def test_wrong_credentials_rejected(self):
         self.auth.setup("govind-owner", "correct horse battery staple")
         self.assertIsNone(self.auth.login("other", "correct horse battery staple"))

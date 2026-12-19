@@ -35,6 +35,10 @@ class MemoryBrainSafetyTests(unittest.TestCase):
             "I take medication for hypertension"
         ))
 
+    def test_memory_suggestions_do_not_send_conversation_to_remote_ai(self):
+        conversation = "PRIVATE_FULL_TRANSCRIPT_MARKER I enjoy astronomy."
+        self.assertEqual(memory_brain.suggest_memories(conversation), [])
+
     def test_rejects_pregnancy_information(self):
         self.assertTrue(memory_brain._contains_obvious_secret(
             "I am pregnant"

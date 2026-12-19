@@ -13,12 +13,14 @@ try:
     from .request_orchestrator import RequestOrchestrator
     from .cloud_memory import (
         NEHA_CLOUD_OWNER_ID, save_cloud_memory, load_cloud_memories,
+        is_configured as is_cloud_memory_configured,
     )
     from .action_registry import build_default_action_manager, MOBILE_ACTION_URLS
     from .action_service_factory import build_authorized_action_service, ActionServiceConfigurationError
     from .authorized_action_service import AuthorizationError
     from .action_authorization import ApprovalStore
     from .control_plane.authorization import CentralAuthorizationService, CapabilityAuthorizationError
+    from .control_plane.execution import CentralExecutionEngine
     from .local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 except ImportError:
@@ -26,12 +28,14 @@ except ImportError:
     from request_orchestrator import RequestOrchestrator
     from cloud_memory import (
         NEHA_CLOUD_OWNER_ID, save_cloud_memory, load_cloud_memories,
+        is_configured as is_cloud_memory_configured,
     )
     from action_registry import build_default_action_manager, MOBILE_ACTION_URLS
     from action_service_factory import build_authorized_action_service, ActionServiceConfigurationError
     from authorized_action_service import AuthorizationError
     from action_authorization import ApprovalStore
     from control_plane.authorization import CentralAuthorizationService, CapabilityAuthorizationError
+    from control_plane.execution import CentralExecutionEngine
     from local_owner_auth import LocalOwnerAuth, OwnerAccountError
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
 
@@ -39,7 +43,7 @@ except ImportError:
 HOST = os.getenv("NEHA_API_HOST", "127.0.0.1")
 PORT = 8765
 gateway = NehaGateway()
-owner_auth = LocalOwnerAuth(session_ttl_seconds=None)
+owner_auth = LocalOwnerAuth(session_ttl_seconds=3600)
 
 
 def _connector_permission_allowed(actor, permission):
@@ -89,6 +93,8 @@ _PENDING_CHAT_PLAN_TTL_SECONDS = 120
 _central_approvals = ApprovalStore(ttl_seconds=120)
 _central_authorization = None
 _central_authorization_auth = None
+_central_execution_engine = None
+_central_execution_engine_auth = None
 
 
 def get_central_authorization():
@@ -103,6 +109,178 @@ def get_central_authorization():
         )
         _central_authorization_auth = owner_auth
     return _central_authorization
+
+
+def _execute_app_connector(*, descriptor, arguments, owner_id):
+    """Execute a registered connector only after central authorization consumed its receipt."""
+    app_id = descriptor.get("app_id")
+    canonical_id = descriptor.get("capability_id")
+    prefix = "app." + app_id + "." if isinstance(app_id, str) else ""
+    if not prefix or not isinstance(canonical_id, str) or not canonical_id.startswith(prefix):
+        return {
+            "status": "failed",
+            "message": "Connector capability metadata is invalid.",
+            "data": {"verification": "not_performed"},
+        }
+
+    local_capability_id = canonical_id[len(prefix):]
+    result = request_orchestrator.execute_app_capability(
+        app_id,
+        local_capability_id,
+        arguments,
+        actor=owner_id,
+        owner_approved=True,
+    )
+    if not isinstance(result, dict):
+        return {
+            "status": "failed",
+            "message": "Connector returned an invalid result.",
+            "data": {"verification": "not_performed"},
+        }
+
+    connector_status = result.get("status")
+    verification = result.get("verification", "not_performed")
+    if connector_status == "completed" and verification == "verified":
+        status = "completed"
+    elif connector_status == "unverified":
+        status = "unverified"
+    elif connector_status in {"not_found", "unsupported"}:
+        status = "unsupported"
+    else:
+        status = "failed"
+    return {
+        "status": status,
+        "message": result.get("message") if isinstance(result.get("message"), str) else "Connector execution failed safely.",
+        "data": {
+            "verification": verification,
+            "connector_status": connector_status,
+            "app_id": app_id,
+            "capability_id": local_capability_id,
+        },
+    }
+
+
+def _execute_builtin_action(*, descriptor, arguments, owner_id):
+    """Run a built-in only after the central engine has consumed its receipt."""
+    action = descriptor.get("legacy_action")
+    if not isinstance(action, str) or not action:
+        return {
+            "status": "failed",
+            "message": "Built-in capability metadata is invalid.",
+            "data": {"verification": "not_performed"},
+        }
+    try:
+        service = get_action_service()
+        service._find_action(action)
+        clean_arguments = service._validate_arguments(action, arguments)
+        result = service._bridge.execute(
+            action, arguments=clean_arguments, actor=owner_id, approved=True,
+        )
+        payload = result.to_dict() if hasattr(result, "to_dict") else result
+        if not isinstance(payload, dict):
+            raise ValueError("Action engine returned an invalid result.")
+    except Exception:
+        return {
+            "status": "failed",
+            "message": "Built-in action failed safely.",
+            "data": {"action": action, "verification": "not_performed"},
+        }
+
+    raw_status = payload.get("status")
+    status = "unverified" if raw_status == "executed_unverified" else "failed"
+    data = {
+        "action": action,
+        "verification": payload.get("verification", "not_performed"),
+        "request_id": payload.get("request_id"),
+        "legacy_status": payload.get("status"),
+    }
+    if status == "unverified" and action in MOBILE_ACTION_URLS:
+        data["launch_url"] = MOBILE_ACTION_URLS[action]
+    if status == "unverified" and action == "send_sms":
+        data["sms_payload"] = clean_arguments
+    return {
+        "status": status,
+        "message": payload.get("message") if isinstance(payload.get("message"), str) else "Action execution failed safely.",
+        "data": data,
+    }
+
+
+def _request_builtin_approval(token, action, arguments):
+    """Validate legacy action details, then issue a canonical one-time receipt."""
+    service = get_action_service()
+    service._find_action(action)
+    service._validate_arguments(action, arguments)
+    capability_id = _builtin_capability_id(action)
+    approval = get_central_authorization().request_approval(
+        token, capability_id, arguments, owner_confirmed=True,
+    )
+    return {
+        "success": True,
+        "approval_token": approval["approval_token"],
+        "expires_in_seconds": approval["expires_in_seconds"],
+        "action": action,
+        "capability_id": capability_id,
+    }
+
+
+def _execute_builtin_action_request(token, action, arguments, approval_token):
+    """Execute a built-in through the same central authorization/dispatch path."""
+    service = get_action_service()
+    try:
+        service._find_action(action)
+    except ValueError as exc:
+        return {"success": False, "status": "action_unavailable", "action": action, "message": str(exc)}
+    try:
+        service._validate_arguments(action, arguments)
+    except ValueError as exc:
+        return {"success": False, "status": "invalid_arguments", "action": action, "message": str(exc)}
+    capability_id = _builtin_capability_id(action)
+    outcome = get_execution_engine().execute(
+        token, capability_id, arguments,
+        target="android", approval_token=approval_token,
+    )
+    result = outcome.to_dict()
+    data = result.get("data", {})
+    if outcome.status == "unverified":
+        response = {
+            "success": False,
+            "status": "executed_unverified",
+            "action": data.get("action", action),
+            "message": outcome.message,
+            "verification": data.get("verification", "not_performed"),
+        }
+        if data.get("launch_url"):
+            response["launch_url"] = data["launch_url"]
+        if data.get("sms_payload"):
+            response["sms_payload"] = data["sms_payload"]
+        return response
+    return {
+        "success": False,
+        "status": (
+            data.get("legacy_status")
+            if isinstance(data.get("legacy_status"), str)
+            and data.get("legacy_status") not in {"executed_unverified"}
+            else outcome.status
+        ),
+        "action": action,
+        "message": outcome.message,
+    }
+
+
+def get_execution_engine():
+    """Return the single central execution engine bound to the current owner session authority."""
+    global _central_execution_engine, _central_execution_engine_auth
+    if _central_execution_engine is None or _central_execution_engine_auth is not owner_auth:
+        _central_execution_engine = CentralExecutionEngine(
+            authorization_service=get_central_authorization(),
+            adapters={
+                "app_connector": _execute_app_connector,
+                "android": _execute_builtin_action,
+                "python": _execute_builtin_action,
+            },
+        )
+        _central_execution_engine_auth = owner_auth
+    return _central_execution_engine
 
 
 def _builtin_capability_id(action):
@@ -195,10 +373,22 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
+            # Keep liveness separate from chat readiness.
+            checks = {
+                "gateway_initialized": gateway is not None,
+                "chat_orchestrator_initialized": (
+                    request_orchestrator is not None
+                    and callable(getattr(request_orchestrator, "handle", None))
+                ),
+            }
+            ready = all(checks.values())
             self.send_json(200, {
                 "ok": True,
+                "ready": ready,
+                "status": "ready" if ready else "not_ready",
+                "checks": checks,
                 "service": "Neha API",
-                "cloud_memory_configured": bool(NEHA_CLOUD_OWNER_ID),
+                "cloud_memory_configured": is_cloud_memory_configured(),
             })
             return
         if self.path == "/connectors":
@@ -369,8 +559,11 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"success": False, "error": str(exc)})
                 return
             result = outcome.to_dict()
-            success = outcome.status in {"completed", "unverified"}
-            status_code = 200 if success else (403 if outcome.status == "authorization_denied" else 409)
+            # An attempted but unverified connector action is not reported as success.
+            success = outcome.status == "completed"
+            status_code = 200 if outcome.status in {"completed", "unverified"} else (
+                403 if outcome.status == "authorization_denied" else 409
+            )
             self.send_json(status_code, {
                 "success": success,
                 "status": outcome.status,
@@ -402,11 +595,13 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 results = []
                 for step in steps:
                     try:
-                        get_central_authorization().authorize_request(
-                            token, _builtin_capability_id(step["action"])
+                        approval = _request_builtin_approval(
+                            token, step["action"], step["arguments"],
                         )
-                        approval = service.request_approval(token, step["action"], step["arguments"])
-                        result = service.execute(token, step["action"], step["arguments"], approval["approval_token"])
+                        result = _execute_builtin_action_request(
+                            token, step["action"], step["arguments"],
+                            approval["approval_token"],
+                        )
                         if not isinstance(result, dict):
                             result = {"status": "execution_failed", "message": "Action returned an invalid result"}
                     except AuthorizationError:
@@ -496,32 +691,11 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                     if payload.get("owner_confirmed") is not True:
                         self.send_json(403, {"success": False, "error": "Explicit confirmation is required"})
                         return
-                    get_central_authorization().authorize_request(
-                        token, _builtin_capability_id(action)
-                    )
-                    self.send_json(200, service.request_approval(token, action, arguments))
+                    self.send_json(200, _request_builtin_approval(token, action, arguments))
                     return
-                sms_payload = (
-                    service._validate_arguments("send_sms", arguments)
-                    if action == "send_sms" else None
+                result = _execute_builtin_action_request(
+                    token, action, arguments, payload.get("approval_token"),
                 )
-                get_central_authorization().authorize_request(
-                    token, _builtin_capability_id(action)
-                )
-                result = service.execute(token, action, arguments, payload.get("approval_token"))
-                if (
-                    isinstance(result, dict)
-                    and result.get("status") == "executed_unverified"
-                    and result.get("action") in MOBILE_ACTION_URLS
-                ):
-                    result["launch_url"] = MOBILE_ACTION_URLS[result["action"]]
-                if (
-                    isinstance(result, dict)
-                    and result.get("status") == "executed_unverified"
-                    and result.get("action") == "send_sms"
-                    and sms_payload is not None
-                ):
-                    result["sms_payload"] = sms_payload
                 self.send_json(200, result)
             except AuthorizationError:
                 self.send_json(401, {"success": False, "error": "Login required"})

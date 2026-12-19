@@ -234,7 +234,7 @@ class LocalOwnerAuth:
                 self._challenges.pop(challenge_id, None)
             if not valid:
                 return None
-        return self._issue_session(self.owner_id, None)
+        return self._issue_session(self.owner_id, self.session_ttl_seconds)
 
     def verify_session(self, token):
         if not isinstance(token, str) or not token:
