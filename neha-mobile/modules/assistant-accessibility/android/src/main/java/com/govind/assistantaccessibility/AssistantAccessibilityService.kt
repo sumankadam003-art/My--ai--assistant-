@@ -1,8 +1,11 @@
 package com.govind.assistantaccessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.graphics.Bitmap
+import android.graphics.Path
 import android.os.Build
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executor
@@ -23,7 +26,8 @@ class AssistantAccessibilityService : AccessibilityService() {
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-    // Keep only the foreground package identifier; never inspect event text or nodes.
+    // Only retain the foreground package identifier. Never inspect event text,
+    // window content, accessibility nodes, or contact information.
     activePackageName = event?.packageName?.toString()
   }
 
@@ -37,6 +41,65 @@ class AssistantAccessibilityService : AccessibilityService() {
     super.onDestroy()
   }
 
+  private fun validPoint(x: Float, y: Float): Boolean {
+    val metrics = resources.displayMetrics
+    return x.isFinite() && y.isFinite() && x >= 0f && y >= 0f &&
+      x < metrics.widthPixels && y < metrics.heightPixels
+  }
+
+  fun tapOnce(x: Float, y: Float, onResult: (Result<Unit>) -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+      onResult(Result.failure(IllegalStateException("Screen gestures require Android 7 or newer.")))
+      return
+    }
+    if (!validPoint(x, y)) {
+      onResult(Result.failure(IllegalArgumentException("Tap coordinates are outside the screen.")))
+      return
+    }
+    val path = Path().apply { moveTo(x, y) }
+    dispatch(path, 80L, onResult)
+  }
+
+  fun swipeOnce(
+    startX: Float, startY: Float, endX: Float, endY: Float,
+    durationMs: Long, onResult: (Result<Unit>) -> Unit
+  ) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+      onResult(Result.failure(IllegalStateException("Screen gestures require Android 7 or newer.")))
+      return
+    }
+    if (!validPoint(startX, startY) || !validPoint(endX, endY)) {
+      onResult(Result.failure(IllegalArgumentException("Swipe coordinates are outside the screen.")))
+      return
+    }
+    if (durationMs !in 100L..1500L) {
+      onResult(Result.failure(IllegalArgumentException("Swipe duration must be between 100 and 1500 ms.")))
+      return
+    }
+    val path = Path().apply {
+      moveTo(startX, startY)
+      lineTo(endX, endY)
+    }
+    dispatch(path, durationMs, onResult)
+  }
+
+  private fun dispatch(path: Path, durationMs: Long, onResult: (Result<Unit>) -> Unit) {
+    val gesture = GestureDescription.Builder()
+      .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+      .build()
+    val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+      override fun onCompleted(gestureDescription: GestureDescription?) {
+        onResult(Result.success(Unit))
+      }
+      override fun onCancelled(gestureDescription: GestureDescription?) {
+        onResult(Result.failure(IllegalStateException("Android cancelled the screen gesture.")))
+      }
+    }, null)
+    if (!accepted) onResult(Result.failure(IllegalStateException("Android did not accept the screen gesture.")))
+  }
+
+  fun goBackOnce(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+
   fun captureOnce(onResult: (Result<Capture>) -> Unit) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
       onResult(Result.failure(IllegalStateException("Screen capture requires Android 11 or newer.")))
@@ -48,7 +111,7 @@ class AssistantAccessibilityService : AccessibilityService() {
     }
     try {
       takeScreenshot(
-        android.view.Display.DEFAULT_DISPLAY,
+        Display.DEFAULT_DISPLAY,
         Executor { it.run() },
         object : TakeScreenshotCallback {
           override fun onSuccess(screenshot: ScreenshotResult) {
