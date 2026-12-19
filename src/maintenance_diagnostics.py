@@ -23,6 +23,9 @@ TEST_TIMEOUT_SECONDS = 30
 MAX_SOURCE_BYTES = 1_000_000
 CURATED_TEST_MODULES = (
     "tests.test_maintenance_repair_planner",
+    "tests.test_maintenance_automatic_repair",
+    "tests.test_maintenance_automatic_repair_runner",
+    "tests.test_openrouter_repair",
     "tests.test_maintenance_diagnostics",
     "tests.test_maintenance_approval",
     "tests.test_maintenance_repair_engine",

@@ -1,0 +1,90 @@
+"""Conservative automatic maintenance planning.
+
+Only exact, locally registered diagnostic IDs can select repair candidates.
+Planning is read-only and never contacts a model or changes project files.
+"""
+from __future__ import annotations
+
+from typing import Mapping
+
+
+# Deliberately excludes auth, permissions, secrets, cloud memory, API routing,
+# execution, approval, database, deployment and other protected subsystems.
+_SAFE_SOURCE_PATHS = {
+    "source.chat_gateway": "src/neha_gateway.py",
+    "source.request_orchestrator": "src/request_orchestrator.py",
+    "source.action_engine": "src/action_engine.py",
+    "source.research_controller": "src/research_controller.py",
+    "source.voice": "src/voice.py",
+    "source.screen_vision": "src/app_connectors/vision.py",
+    "source.maintenance_health": "src/maintenance_health.py",
+    "source.maintenance_diagnostics": "src/maintenance_diagnostics.py",
+}
+_REPAIRABLE_STATUSES = frozenset({"SOURCE_SYNTAX_ERROR", "SOURCE_UNREADABLE"})
+
+
+class AutomaticRepairPlanningError(ValueError):
+    """Raised when an automatic maintenance input is unsafe."""
+
+
+class AutomaticRepairPlanner:
+    """Map known diagnostic findings to tightly bounded repair candidates."""
+
+    def plan(self, report: Mapping) -> dict:
+        if not isinstance(report, Mapping) or report.get("success") is not True:
+            raise AutomaticRepairPlanningError("A successful diagnostic report is required.")
+        if report.get("read_only") is not True or report.get("personal_data_accessed") is not False:
+            raise AutomaticRepairPlanningError("Only privacy-safe, read-only diagnostics can be planned.")
+        findings = report.get("findings")
+        if not isinstance(findings, list) or len(findings) > 100:
+            raise AutomaticRepairPlanningError("Diagnostic findings are missing or exceed the planning limit.")
+
+        items = []
+        candidates = []
+        seen = set()
+        for finding in findings:
+            if not isinstance(finding, Mapping):
+                raise AutomaticRepairPlanningError("A diagnostic finding has an invalid structure.")
+            finding_id, status = finding.get("id"), finding.get("status")
+            if not isinstance(finding_id, str) or not isinstance(status, str):
+                raise AutomaticRepairPlanningError("A finding is missing its identity or status.")
+            if status in {"AVAILABLE", "ONLINE", "TESTS_PASSED", "SOURCE_VALID", "CLIENT_CONNECTED"}:
+                continue
+            path = _SAFE_SOURCE_PATHS.get(finding_id)
+            if path and status in _REPAIRABLE_STATUSES and path not in seen and len(candidates) < 5:
+                seen.add(path)
+                candidates.append(path)
+                items.append({
+                    "finding_id": finding_id,
+                    "status": status,
+                    "state": "AI_REPAIR_CANDIDATE",
+                    "source_path": path,
+                    "next_step": "Prepare a local preview. No source is sent to OpenRouter until the owner explicitly confirms the exact preview.",
+                    "automatic_execution": False,
+                })
+            else:
+                items.append({
+                    "finding_id": finding_id,
+                    "status": status,
+                    "state": "MANUAL_REVIEW_REQUIRED",
+                    "source_path": None,
+                    "next_step": "No registered low-risk repair mapping exists. Review this finding manually.",
+                    "automatic_execution": False,
+                })
+
+        return {
+            "success": True,
+            "planner": "automatic_conservative",
+            "read_only": True,
+            "provider_contacted": False,
+            "source_shared": False,
+            "files_modified": False,
+            "automatic_execution": False,
+            "items": items,
+            "candidate_files": candidates,
+            "summary": {
+                "findings_reviewed": len(findings),
+                "repair_candidates": len(candidates),
+                "manual_review": sum(item["state"] == "MANUAL_REVIEW_REQUIRED" for item in items),
+            },
+        }

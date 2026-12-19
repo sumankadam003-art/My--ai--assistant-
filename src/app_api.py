@@ -31,6 +31,8 @@ try:
     from .maintenance.repair_executor import RepairExecutor, RepairExecutionError
     from .maintenance.history import MaintenanceHistoryStore
     from .maintenance.repair_planner import RepairPlanner, RepairPlanningError
+    from .maintenance.automatic_repair import AutomaticRepairPlanner, AutomaticRepairPlanningError
+    from .maintenance.automatic_repair_runner import AutomaticRepairRunner, AutomaticRepairRunError
     from .maintenance.openrouter_repair import OpenRouterRepairService, OpenRouterRepairError
     from .app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from .control_plane.task_store import PersistentPendingPlanStore
@@ -60,6 +62,8 @@ except ImportError:
     from maintenance.repair_executor import RepairExecutor, RepairExecutionError
     from maintenance.history import MaintenanceHistoryStore
     from maintenance.repair_planner import RepairPlanner, RepairPlanningError
+    from maintenance.automatic_repair import AutomaticRepairPlanner, AutomaticRepairPlanningError
+    from maintenance.automatic_repair_runner import AutomaticRepairRunner, AutomaticRepairRunError
     from maintenance.openrouter_repair import OpenRouterRepairService, OpenRouterRepairError
     from app_connectors.runtime import AppConnectorRuntime, ScreenUnderstandingRuntime
     from control_plane.task_store import PersistentPendingPlanStore
@@ -75,6 +79,8 @@ owner_auth = LocalOwnerAuth(session_ttl_seconds=3600)
 maintenance_sessions = MaintenanceSessionStore(idle_timeout_seconds=600)
 _maintenance_repair_engine = RepairEngine()
 _maintenance_repair_planner = RepairPlanner()
+_maintenance_automatic_repair_planner = AutomaticRepairPlanner()
+_maintenance_automatic_repair_runner = AutomaticRepairRunner(_maintenance_repair_engine.project_root)
 _maintenance_openrouter_repair = OpenRouterRepairService(_maintenance_repair_engine.project_root)
 _maintenance_repair_executor = RepairExecutor()
 _maintenance_approval_service = MaintenanceApprovalService(ApprovalStore(ttl_seconds=120))
@@ -1001,6 +1007,106 @@ class NehaAPIHandler(BaseHTTPRequestHandler):
                 self.send_json(400, {"success": False, "error": "Invalid diagnostics request"})
             except Exception:
                 self.send_json(503, {"success": False, "error": "Diagnostics could not be completed safely"})
+            return
+        if self.path == "/maintenance/repair/automatic/run":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                # A fresh read-only scan precedes the only no-approval action:
+                # removal of generated Python bytecode caches.
+                report = run_diagnostics()
+                plan = _maintenance_automatic_repair_planner.plan(report)
+                result = _maintenance_automatic_repair_runner.run()
+                status = "SAFE_AUTO_REPAIR_COMPLETED" if result["success"] else "SAFE_AUTO_REPAIR_PARTIAL"
+                removed = result["actions"][0].get("removed_paths", [])
+                _maintenance_history.append(owner["id"], {
+                    "proposal_id": "automatic-cache-cleanup",
+                    "risk_level": "low",
+                    "status": status,
+                    "affected_files": removed[:20],
+                    "detail": (
+                        "Automatic safe maintenance removed generated Python bytecode caches."
+                        if result["success"] else
+                        "Automatic safe maintenance completed with cache cleanup failures."
+                    ),
+                })
+                self.send_json(200, {
+                    "success": result["success"],
+                    "diagnostics": {
+                        "overall_status": report.get("overall_status"),
+                        "summary": report.get("summary", {}),
+                    },
+                    "repair_plan": plan,
+                    "automatic_result": result,
+                    "message": (
+                        "Safe automatic maintenance completed. Source code was not modified."
+                        if result["success"] else
+                        "Safe maintenance was only partially completed. Review the failed paths."
+                    ),
+                })
+            except (AutomaticRepairPlanningError, AutomaticRepairRunError, ValueError, TypeError):
+                self.send_json(400, {"success": False, "error": "Automatic maintenance could not complete safely"})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Automatic maintenance failed safely"})
+            return
+        if self.path == "/maintenance/repair/automatic/plan":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                report = run_diagnostics()
+                plan = _maintenance_automatic_repair_planner.plan(report)
+                self.send_json(200, {
+                    **plan,
+                    "diagnostics": {
+                        "overall_status": report.get("overall_status"),
+                        "summary": report.get("summary", {}),
+                        "completed_at": report.get("completed_at"),
+                    },
+                })
+            except (AutomaticRepairPlanningError, ValueError, TypeError):
+                self.send_json(400, {"success": False, "error": "Diagnostic findings could not be converted into a safe automatic maintenance plan"})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Automatic maintenance planning failed safely"})
+            return
+        if self.path == "/maintenance/repair/automatic/preview":
+            owner = maintenance_sessions.verify(self.access_token())
+            if not owner:
+                self.send_json(401, {"success": False, "error": "Maintenance session expired or invalid"})
+                return
+            try:
+                report = run_diagnostics()
+                plan = _maintenance_automatic_repair_planner.plan(report)
+                paths = plan["candidate_files"]
+                if not paths:
+                    self.send_json(200, {
+                        "success": True, "preview_available": False, "plan": plan,
+                        "message": "No eligible source-code findings were detected. No provider was contacted.",
+                    })
+                    return
+                facts = [
+                    item["finding_id"] + ": " + item["status"]
+                    for item in plan["items"]
+                    if item["state"] == "AI_REPAIR_CANDIDATE"
+                ][:10]
+                preview = _maintenance_openrouter_repair.create_preview(
+                    owner["id"],
+                    issue_summary="Review the automatically identified source validation failures. Propose the smallest safe patch; do not change unrelated behavior.",
+                    selected_files=paths,
+                    diagnostic_facts=facts,
+                )
+                self.send_json(200, {
+                    "success": True, "preview_available": True,
+                    "plan": plan, "preview": preview,
+                    "message": "Local source preview prepared. No source has been sent to OpenRouter.",
+                })
+            except (AutomaticRepairPlanningError, OpenRouterRepairError, ValueError, TypeError) as exc:
+                self.send_json(400, {"success": False, "error": str(exc)})
+            except Exception:
+                self.send_json(503, {"success": False, "error": "Automatic repair preview could not be prepared safely"})
             return
         if self.path == "/maintenance/repair/plan":
             owner = maintenance_sessions.verify(self.access_token())
