@@ -115,9 +115,10 @@ export default function OpenCodeScreen() {
         method: 'POST',
         body: JSON.stringify({ title: 'Neha OpenCode session' }),
       });
-      if (!created?.id) throw new Error('OpenCode did not return a session ID.');
-      setSessions(current => [created, ...current]);
-      setSessionId(created.id);
+      const session = created?.data ?? created;
+      if (!session?.id) throw new Error('OpenCode did not return a session ID.');
+      setSessions(current => [session, ...current]);
+      setSessionId(session.id);
       setMessages([]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create a session.');
@@ -134,14 +135,15 @@ export default function OpenCodeScreen() {
     try {
       let activeId = sessionId;
       if (!activeId) {
-        const created = await request('/session', {
+        const created = await request('/api/session', {
           method: 'POST',
           body: JSON.stringify({ title: prompt.slice(0, 60) || 'Neha OpenCode session' }),
         });
-        if (!created?.id) throw new Error('Could not create an OpenCode session.');
-        activeId = created.id;
+        const session = created?.data ?? created;
+        if (!session?.id) throw new Error('Could not create an OpenCode session.');
+        activeId = session.id;
         setSessionId(activeId);
-        setSessions(current => [created, ...current]);
+        setSessions(current => [session, ...current]);
       }
       await request(`/api/session/${encodeURIComponent(activeId)}/prompt`, {
         method: 'POST',
