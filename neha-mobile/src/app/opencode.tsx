@@ -143,7 +143,7 @@ export default function OpenCodeScreen() {
         setSessionId(activeId);
         setSessions(current => [created, ...current]);
       }
-      const result = await request(`/api/session/${encodeURIComponent(activeId)}/prompt`, {
+      await request(`/api/session/${encodeURIComponent(activeId)}/prompt`, {
         method: 'POST',
         body: JSON.stringify({
           agent: 'plan',
