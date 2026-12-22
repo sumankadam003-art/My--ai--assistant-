@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: neha-ci-${{ github.ref }}
@@ -110,6 +110,22 @@ jobs:
 
       - name: Install mobile dependencies
         run: npm ci
+
+      - name: Align dependencies with the installed Expo SDK
+        run: npx expo install --fix
+
+      - name: Commit corrected Expo dependency versions
+        shell: bash
+        run: |
+          if ! git diff --quiet -- package.json package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json package-lock.json
+            git commit -m "Align mobile dependencies with Expo SDK 58"
+            git push
+          else
+            echo "Expo dependency versions are already aligned."
+          fi
 
       - name: Check TypeScript
         run: npx tsc --noEmit
