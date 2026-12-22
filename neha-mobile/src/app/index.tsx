@@ -598,7 +598,7 @@ export default function HomeScreen() {
           <View style={s.grid}>
             {[
               ['⚙', 'SYSTEM MAINTENANCE', 'Maintenance workshop'],
-              ['◉', 'STUDY', 'Learning mode'],
+              ['⌘', 'OPENCODE', 'AI coding workspace'],
               ['⌕', 'SEARCH', 'Web research'],
               ['▤', 'MEMORY', 'Past context'],
               ['◷', 'PLANNER', 'Daily routine'],
@@ -610,6 +610,10 @@ export default function HomeScreen() {
                 onPress={() => {
                   if (title === 'SYSTEM MAINTENANCE') {
                     router.push('/maintenance');
+                    return;
+                  }
+                  if (title === 'OPENCODE') {
+                    router.push('/opencode');
                     return;
                   }
                   if (title === 'SEARCH') {
