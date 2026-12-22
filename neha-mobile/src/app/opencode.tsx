@@ -94,7 +94,7 @@ export default function OpenCodeScreen() {
     try {
       const data = await request(`/api/session/${encodeURIComponent(id)}/message?limit=40`);
       const rows = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : Array.isArray(data?.messages) ? data.messages : [];
-      setMessages(rows.map<ChatMessage>((row: any, index: number) => ({
+      setMessages(rows.map((row: any, index: number): ChatMessage => ({
         id: String(row?.info?.id || index),
         role: row?.info?.role === 'user' ? 'user' : 'assistant',
         text: messageText(row),
