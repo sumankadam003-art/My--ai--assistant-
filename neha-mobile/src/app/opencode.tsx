@@ -7,6 +7,26 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 
 const OPENCODE_URL = (process.env.EXPO_PUBLIC_OPENCODE_URL?.trim() || 'http://127.0.0.1:52031').replace(/\/+$/, '');
+const OPENCODE_USERNAME = process.env.EXPO_PUBLIC_OPENCODE_USERNAME?.trim() || 'opencode';
+const OPENCODE_PASSWORD = process.env.EXPO_PUBLIC_OPENCODE_PASSWORD || '';
+
+function encodeBase64(value: string): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let output = '';
+  for (let i = 0; i < value.length; i += 3) {
+    const a = value.charCodeAt(i);
+    const hasB = i + 1 < value.length;
+    const hasC = i + 2 < value.length;
+    const b = hasB ? value.charCodeAt(i + 1) : 0;
+    const c = hasC ? value.charCodeAt(i + 2) : 0;
+    if (a > 127 || b > 127 || c > 127) throw new Error('OpenCode credentials must use ASCII characters.');
+    output += alphabet[a >> 2];
+    output += alphabet[((a & 3) << 4) | (b >> 4)];
+    output += hasB ? alphabet[((b & 15) << 2) | (c >> 6)] : '=';
+    output += hasC ? alphabet[c & 63] : '=';
+  }
+  return output;
+}
 
 type Session = { id: string; title?: string; time?: { updated?: number } };
 type ChatMessage = { id: string; role: 'user' | 'assistant'; text: string };
@@ -32,12 +52,17 @@ export default function OpenCodeScreen() {
   const request = useCallback(async (path: string, init?: RequestInit) => {
     const response = await fetch(`${OPENCODE_URL}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+      headers: { 'Content-Type': 'application/json', ...(OPENCODE_PASSWORD ? { Authorization: `Basic ${encodeBase64(`${OPENCODE_USERNAME}:${OPENCODE_PASSWORD}`)}` } : {}), ...(init?.headers || {}) },
     });
     const raw = await response.text();
     let data: any = null;
     try { data = raw ? JSON.parse(raw) : null; } catch { /* surfaced below */ }
-    if (!response.ok) throw new Error(data?.message || data?.error || `OpenCode returned HTTP ${response.status}`);
+    if (!response.ok) {
+      if (response.status === 401) {
+        throw new Error('OpenCode authentication required. Set EXPO_PUBLIC_OPENCODE_PASSWORD in neha-mobile/.env, then restart Expo.');
+      }
+      throw new Error(data?.message || data?.error || `OpenCode returned HTTP ${response.status}`);
+    }
     return data;
   }, []);
 
@@ -45,13 +70,13 @@ export default function OpenCodeScreen() {
     setStatus('checking');
     setError('');
     try {
-      const health = await request('/global/health');
+      const health = await request('/api/info');
       setVersion(typeof health?.version === 'string' ? health.version : '');
       const [sessionData, projectData] = await Promise.all([
-        request('/session?limit=30'),
-        request('/project').catch(() => null),
+        request('/api/session?limit=30'),
+        request('/api/project').catch(() => null),
       ]);
-      const list = Array.isArray(sessionData) ? sessionData : [];
+      const list = Array.isArray(sessionData) ? sessionData : Array.isArray(sessionData?.items) ? sessionData.items : Array.isArray(sessionData?.sessions) ? sessionData.sessions : [];
       setSessions(list);
       if (projectData?.name) setProjectName(String(projectData.name));
       setStatus('online');
@@ -67,8 +92,8 @@ export default function OpenCodeScreen() {
   const loadMessages = useCallback(async (id: string) => {
     if (!id) { setMessages([]); return; }
     try {
-      const data = await request(`/session/${encodeURIComponent(id)}/message?limit=40`);
-      const rows = Array.isArray(data) ? data : [];
+      const data = await request(`/api/session/${encodeURIComponent(id)}/message?limit=40`);
+      const rows = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : Array.isArray(data?.messages) ? data.messages : [];
       setMessages(rows.map<ChatMessage>((row: any, index: number) => ({
         id: String(row?.info?.id || index),
         role: row?.info?.role === 'user' ? 'user' : 'assistant',
@@ -86,7 +111,7 @@ export default function OpenCodeScreen() {
     setBusy(true);
     setError('');
     try {
-      const created = await request('/session', {
+      const created = await request('/api/session', {
         method: 'POST',
         body: JSON.stringify({ title: 'Neha OpenCode session' }),
       });
@@ -118,16 +143,15 @@ export default function OpenCodeScreen() {
         setSessionId(activeId);
         setSessions(current => [created, ...current]);
       }
-      const result = await request(`/session/${encodeURIComponent(activeId)}/message`, {
+      const result = await request(`/api/session/${encodeURIComponent(activeId)}/prompt`, {
         method: 'POST',
         body: JSON.stringify({
           agent: 'plan',
           parts: [{ type: 'text', text: prompt }],
         }),
       });
-      const reply = messageText(result);
-      if (reply) setMessages(current => [...current, { id: String(Date.now()) + '-reply', role: 'assistant', text: reply }]);
-      else await loadMessages(activeId);
+      await request(`/api/experimental/session/${encodeURIComponent(activeId)}/wait`, { method: 'POST' });
+      await loadMessages(activeId);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Message could not be sent.');
       setMessages(current => [...current, { id: String(Date.now()) + '-error', role: 'assistant', text: 'I could not complete that request. Check the service connection and try again.' }]);
