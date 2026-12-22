@@ -93,7 +93,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      # The Expo app and Termux backend run on the same Android phone.
       EXPO_PUBLIC_API_URL: http://127.0.0.1:8765
     defaults:
       run:
@@ -109,12 +108,17 @@ jobs:
           cache: npm
           cache-dependency-path: neha-mobile/package-lock.json
 
+      - name: Install mobile dependencies
+        run: npm ci
+
+      - name: Check TypeScript
+        run: npx tsc --noEmit
+
       - name: Check Expo project health
         run: npx expo-doctor
 
       - name: Export Android JavaScript bundle
         run: npx expo export --platform android
-
 
   repository-hygiene:
     name: Repository secret-file guard
@@ -127,7 +131,7 @@ jobs:
       - name: Ensure local environment files are not tracked
         shell: bash
         run: |
-          if git ls-files | grep -E '(^|/)\.env($|\.local$)'; then
+          if git ls-files | grep -E '(^|/)\\.env($|\\.local$)'; then
             echo "::error::A local .env or .env.local file is tracked by Git."
             exit 1
           fi
