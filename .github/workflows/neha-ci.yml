@@ -109,16 +109,40 @@ jobs:
           cache: npm
           cache-dependency-path: neha-mobile/package-lock.json
 
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install locked mobile dependencies
         run: npm ci
 
       - name: Check TypeScript types
         run: npx tsc --noEmit
 
+      - name: Check Expo project health
+        run: npx expo-doctor
+
       - name: Generate Android project and validate local module autolinking
         run: |
           npx expo prebuild --platform android --no-install --clean
           npx expo-modules-autolinking resolve --platform android
+
+      - name: Build Android debug APK
+        working-directory: neha-mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: neha-android-debug
+          path: neha-mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
 
 
   repository-hygiene:
